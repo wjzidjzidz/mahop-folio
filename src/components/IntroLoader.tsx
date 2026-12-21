@@ -39,9 +39,15 @@ export function IntroLoader({ onComplete }: IntroLoaderProps) {
   const [revealedCount, setRevealedCount] = useState(0); // 0..5 across M, A, H, ★, P
   const [phase, setPhase] = useState<IntroTimelineMetrics['phase']>('writing');
 
+  const rafIdRef = useRef<number>(0);
+
   const finishImmediately = () => {
     if (completedRef.current) return;
     completedRef.current = true;
+    if (rafIdRef.current) {
+      window.cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = 0;
+    }
     const rootStyle = document.documentElement.style;
     rootStyle.setProperty('--mahop-hero-wordmark', '1');
     rootStyle.setProperty('--mahop-nav-reveal', '1');
@@ -67,7 +73,7 @@ export function IntroLoader({ onComplete }: IntroLoaderProps) {
 
   // Initialize star coordinates synchronously before first paint so frame 0 never flashes off-center
   useLayoutEffect(() => {
-    if (reducedMotion || typeof window === 'undefined') return;
+    if (reducedMotion || typeof window === 'undefined' || completedRef.current) return;
     const slotRect = introStarSlotRef.current?.getBoundingClientRect();
     const svgRect = traceSvgRef.current?.getBoundingClientRect();
     const slotCenterX = slotRect ? slotRect.left + slotRect.width * 0.5 : window.innerWidth * 0.5;
@@ -100,7 +106,7 @@ export function IntroLoader({ onComplete }: IntroLoaderProps) {
     rootStyle.setProperty('--mahop-hero-wordmark', '0');
     rootStyle.setProperty('--mahop-nav-reveal', '0');
 
-    let rafId = 0;
+    let cancelled = false;
     let lastTimestamp = performance.now();
     let elapsed = 0;
     let warmupFrames = 0;
@@ -111,6 +117,8 @@ export function IntroLoader({ onComplete }: IntroLoaderProps) {
     const safetyTimer = window.setTimeout(() => finishImmediately(), 5200);
 
     const tick = (now: number) => {
+      if (cancelled || completedRef.current) return;
+
       if (warmupFrames < 2) {
         warmupFrames += 1;
         lastTimestamp = now;
@@ -216,16 +224,35 @@ export function IntroLoader({ onComplete }: IntroLoaderProps) {
         return;
       }
 
-      if (!completedRef.current) {
-        rafId = window.requestAnimationFrame(tick);
+      if (!cancelled && !completedRef.current) {
+        rafIdRef.current = window.requestAnimationFrame(tick);
       }
     };
 
-    rafId = window.requestAnimationFrame(tick);
+    rafIdRef.current = window.requestAnimationFrame(tick);
 
     return () => {
+      cancelled = true;
       window.clearTimeout(safetyTimer);
-      if (rafId) window.cancelAnimationFrame(rafId);
+      if (rafIdRef.current) {
+        window.cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = 0;
+      }
+      introStateRef.current = {
+        active: false,
+        phase: 'settled',
+        starGlow: 0,
+        heroWordmarkOpacity: 1,
+      };
+      introStarGuideRef.current = {
+        active: false,
+        mode: 'slot',
+        clientX: 0,
+        clientY: 0,
+        sizePx: 24,
+        rotationDeg: 0,
+        starGlow: 0,
+      };
       rootStyle.setProperty('--mahop-hero-wordmark', '1');
       rootStyle.setProperty('--mahop-nav-reveal', '1');
     };

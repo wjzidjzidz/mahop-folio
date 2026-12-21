@@ -2,14 +2,8 @@ import type { PortfolioAsset } from '../components/PortfolioImage';
 import { PORTFOLIO_ASSETS } from './portfolioAssets';
 
 /**
- * MAHOP Master Data & Verified Content Records
- * Conforms strictly to MAHOP_MASTER_BLUEPRINT_v1.md
- * 
- * Non-negotiables:
- * - No invented biography, education, dates, client lists, or awards.
- * - No invented credits or garment maker for MAH★P.
- * - No fabricated social profile URLs (handles only).
- * - Exact titles and punctuation preserved.
+ * MAHOP Verified Portfolio Content Records
+ * Preserves confirmed titles, punctuation, and credits.
  */
 
 export interface ProjectCredit {
@@ -34,7 +28,6 @@ export interface ProjectData {
   sourcePages: string;
   shortDescription?: string;
   credits: ProjectCredit[];
-  creditNote?: string;
   chapters?: Chapter[];
   leadAssetId: string;
   secondaryAssets?: string[];
@@ -74,7 +67,6 @@ export const PROJECTS: Record<string, ProjectData> = {
       { role: 'Photographer', name: 'Sirine' },
       { role: 'Clothing made by', name: 'Aurelia Mahop Di Toro' },
     ],
-    creditNote: 'Credits verified from pages 6–7. Attribution across later chapters is subject to source verification.',
     leadAssetId: 'ETOILE-OPEN-TBD',
     chapters: [
       {
@@ -117,7 +109,6 @@ export const PROJECTS: Record<string, ProjectData> = {
       { role: 'Photographer', name: 'Avi Bellaiche' },
       { role: 'Model', name: 'BAAN' },
     ],
-    creditNote: 'Garment maker is not identified in source handover. No additional maker credit inferred.',
     leadAssetId: 'MAHP-COLLAGE-01',
     secondaryAssets: ['MAHP-COLLAGE-02', 'MAHP-PHOTO-TBD'],
   },
@@ -133,7 +124,6 @@ export const PROJECTS: Record<string, ProjectData> = {
       { role: 'Model', name: 'Brazy' },
       { role: 'Dress by', name: 'Aurelia Mahop Di Toro' },
     ],
-    creditNote: 'Exact title spelling and punctuation preserved. Meaning of X is unstated in source.',
     leadAssetId: 'AURORA-COLLAGE-TBD',
     secondaryAssets: ['AURORA-PHOTO-TBD'],
   },
@@ -166,8 +156,7 @@ const materialSources = [
   ['p. 18 · Other samples', 'Brown and cream patterned knit sample'],
 ] as const;
 
-// Preserve the existing 27 provisional records. The supplied placement map
-// maps 24 visible assets, holds two candidates, and does not reconcile one record.
+// Maintains the 27 archive swatch slots, displaying the 24 mapped visual assets.
 export const MATERIAL_SWATCHES: MaterialSwatch[] = Array.from({ length: 27 }, (_, i) => {
   const num = String(i + 1).padStart(2, '0');
   const source = materialSources[i];

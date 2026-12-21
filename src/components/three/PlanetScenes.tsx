@@ -341,6 +341,7 @@ export function PlanetScenes({
   const starsRef = useRef<THREE.InstancedMesh>(null);
   const smoothedProgressRef = useRef<number>(0);
   const prevWorldGroupRef = useRef<'overview' | PlanetKind>('overview');
+  const elapsedRef = useRef<number>(0);
 
   const maxAniso = useMemo(
     () => (isLowPower ? 1 : Math.min(8, gl.capabilities.getMaxAnisotropy())),
@@ -626,9 +627,10 @@ export function PlanetScenes({
     dust.computeBoundingSphere();
   }, [dustData]);
 
-  useFrame((state, delta) => {
+  useFrame((_state, delta) => {
     const dt = Math.min(delta, 0.05);
-    const t = state.clock.elapsedTime;
+    elapsedRef.current += dt;
+    const t = elapsedRef.current;
     const journey = planetJourneyRef.current;
     const activeSceneId =
       journey.active && journey.targetPlanet ? journey.targetPlanet : sceneId;
@@ -645,19 +647,10 @@ export function PlanetScenes({
         ? activeSceneId
         : 'overview';
 
-    if (prevWorldGroupRef.current !== worldGroup) {
-      prevWorldGroupRef.current = worldGroup;
-      smoothedProgressRef.current = rawProgress;
-    } else if (isStatic || journey.active) {
-      smoothedProgressRef.current = rawProgress;
-    } else {
-      const progDamp = 1 - Math.exp(-5.5 * dt);
-      smoothedProgressRef.current = THREE.MathUtils.lerp(
-        smoothedProgressRef.current,
-        rawProgress,
-        progDamp
-      );
-    }
+    // Direct deterministic mapping: same scroll position produces the same scene state
+    // regardless of fast, slow, reverse, or scrollbar-drag navigation.
+    prevWorldGroupRef.current = worldGroup;
+    smoothedProgressRef.current = rawProgress;
 
     const activeProgress = smoothedProgressRef.current;
     const aspect = size.width / Math.max(1, size.height);
@@ -668,12 +661,16 @@ export function PlanetScenes({
       isStatic,
       aspect
     );
-    const damp = isStatic ? 1 : 1 - Math.exp((journey.active ? -10.5 : -6.2) * dt);
+    const damp = isStatic ? 1 : 1 - Math.exp((journey.active ? -12 : -22) * dt);
 
     _targetCamPos.set(...solarState.cameraPosition);
     _targetLookAt.set(...solarState.lookAt);
 
-    if (isStatic || Math.abs(camera.position.y - _targetCamPos.y) > 9.0) {
+    if (
+      isStatic ||
+      Math.abs(camera.position.y - _targetCamPos.y) > 4.0 ||
+      camera.position.distanceTo(_targetCamPos) > 6.0
+    ) {
       camera.position.copy(_targetCamPos);
       _currentLookAt.copy(_targetLookAt);
     } else {

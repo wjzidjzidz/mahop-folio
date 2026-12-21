@@ -36,9 +36,6 @@ export function MahStarPPage() {
                   {c.role}: <span className="text-[#F5F3EF]">{c.name}</span>
                 </p>
               ))}
-              <p className="font-serif italic text-sm text-[#B8B5B1]/85 pt-1">
-                {project.creditNote}
-              </p>
             </div>
           </div>
         </div>

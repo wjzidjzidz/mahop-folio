@@ -40,12 +40,13 @@ export function HomePage() {
     if (!root) return;
 
     let timer: number | undefined;
+    let lastObservedHeight = Math.round(root.getBoundingClientRect().height);
     const scheduleRefresh = () => {
       if (timer) window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         ScrollTrigger.refresh();
         ScrollTrigger.update();
-      }, 60);
+      }, 140);
     };
 
     const handleCaptureLoad = (event: Event) => {
@@ -59,7 +60,10 @@ export function HomePage() {
 
     let resizeObserver: ResizeObserver | undefined;
     if (typeof ResizeObserver !== 'undefined') {
-      resizeObserver = new ResizeObserver(() => {
+      resizeObserver = new ResizeObserver((entries) => {
+        const nextH = Math.round(entries[0]?.contentRect.height ?? 0);
+        if (Math.abs(nextH - lastObservedHeight) < 12) return;
+        lastObservedHeight = nextH;
         scheduleRefresh();
       });
       resizeObserver.observe(root);
@@ -86,23 +90,42 @@ export function HomePage() {
     const gatewayEl = gatewayRef.current;
     if (!gatewayEl) return;
 
-    const initialHorizon = computeHeroHorizonRevealMetrics(0, reducedMotion);
+    let heroDetached = false;
+    let lastGatewayProgress = -1;
 
-    const applyGatewayVisuals = (rawGatewayProgress: number) => {
-      const horizon = computeHeroHorizonRevealMetrics(rawGatewayProgress, reducedMotion);
+    const applyGatewayVisuals = (rawGatewayProgress: number, force = false) => {
+      const clamped = Math.min(1, Math.max(0, rawGatewayProgress));
+      if (!force && Math.abs(clamped - lastGatewayProgress) < 0.001) return;
+      lastGatewayProgress = clamped;
+
+      const horizon = computeHeroHorizonRevealMetrics(clamped, reducedMotion);
       gatewayEl.style.setProperty('--hero-mask-start', `${horizon.maskStartPercent}%`);
       gatewayEl.style.setProperty('--hero-mask-feather', `${horizon.maskFeatherPercent}%`);
       gatewayEl.style.setProperty('--hero-mask-op', String(horizon.maskOpacity));
       gatewayEl.style.setProperty('--hero-cue-op', String(horizon.scrollCueOpacity));
 
       if (!planetJourneyRef.current.active) {
-        setEnvironmentState('gateway', rawGatewayProgress, horizon.sceneOpacity, 0);
+        setEnvironmentState('gateway', clamped, horizon.sceneOpacity, 0);
       }
     };
 
     const syncHeroTypography = () => {
-      const heroHeight = gatewayEl.getBoundingClientRect().height || window.innerHeight;
+      const heroHeight = gatewayEl.offsetHeight || window.innerHeight;
       const detachThreshold = Math.min(window.innerHeight * 0.58, heroHeight * 0.58);
+      const handoffDistance = Math.max(280, heroHeight - window.innerHeight * 0.28);
+
+      if (window.scrollY > handoffDistance + 40) {
+        if (!heroDetached) {
+          heroDetached = true;
+          const done = computeHeroStarDetachState(1, reducedMotion);
+          gatewayEl.style.setProperty('--hero-letters-op', String(done.lettersOpacity));
+          gatewayEl.style.setProperty('--hero-letters-spread', `${done.letterSpreadPx}px`);
+          gatewayEl.style.setProperty('--hero-sub-op', String(done.subtitleOpacity));
+        }
+        return;
+      }
+
+      heroDetached = false;
       const rawDetach = Math.min(
         1,
         Math.max(0, window.scrollY / Math.max(200, detachThreshold))
@@ -112,25 +135,9 @@ export function HomePage() {
       gatewayEl.style.setProperty('--hero-letters-op', String(st.lettersOpacity));
       gatewayEl.style.setProperty('--hero-letters-spread', `${st.letterSpreadPx}px`);
       gatewayEl.style.setProperty('--hero-sub-op', String(st.subtitleOpacity));
-
-      // Continuous handoff span aligned exactly with #letoile-maho's 'top 28%' trigger
-      const handoffDistance = Math.max(280, heroHeight - window.innerHeight * 0.28);
-      const rawGatewayProgress = Math.min(
-        1,
-        Math.max(0, window.scrollY / handoffDistance)
-      );
-      const horizon = computeHeroHorizonRevealMetrics(rawGatewayProgress, reducedMotion);
-      gatewayEl.style.setProperty('--hero-mask-start', `${horizon.maskStartPercent}%`);
-      gatewayEl.style.setProperty('--hero-mask-feather', `${horizon.maskFeatherPercent}%`);
-      gatewayEl.style.setProperty('--hero-mask-op', String(horizon.maskOpacity));
-      gatewayEl.style.setProperty('--hero-cue-op', String(horizon.scrollCueOpacity));
-
-      if (window.scrollY < handoffDistance - 2 && !planetJourneyRef.current.active) {
-        setEnvironmentState('gateway', rawGatewayProgress, horizon.sceneOpacity, 0);
-      }
     };
 
-    applyGatewayVisuals(0);
+    applyGatewayVisuals(0, true);
     syncHeroTypography();
     window.addEventListener('scroll', syncHeroTypography, { passive: true });
     window.addEventListener('resize', syncHeroTypography, { passive: true });

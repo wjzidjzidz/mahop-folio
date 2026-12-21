@@ -92,6 +92,7 @@ export function resetWebGLProbeCacheForTesting() {
 
 export interface BrowserDeviceInputs {
   viewportWidth: number;
+  viewportHeight: number;
   isCoarsePointer: boolean;
   maxTouchPoints: number;
   hardwareConcurrency: number;
@@ -102,6 +103,7 @@ export function readBrowserDeviceInputs(): BrowserDeviceInputs {
   if (typeof window === 'undefined') {
     return {
       viewportWidth: 1440,
+      viewportHeight: 900,
       isCoarsePointer: false,
       maxTouchPoints: 0,
       hardwareConcurrency: 0,
@@ -117,6 +119,7 @@ export function readBrowserDeviceInputs(): BrowserDeviceInputs {
       : 0;
   return {
     viewportWidth: window.innerWidth,
+    viewportHeight: window.innerHeight,
     isCoarsePointer: Boolean(window.matchMedia?.('(pointer: coarse)')?.matches),
     maxTouchPoints: nav?.maxTouchPoints ?? 0,
     hardwareConcurrency: nav?.hardwareConcurrency ?? 0,

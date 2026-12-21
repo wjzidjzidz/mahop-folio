@@ -59,7 +59,8 @@ export function ProjectEnvironmentHost() {
     const tier = classifyDeviceTier(
       inputs.viewportWidth,
       inputs.isCoarsePointer,
-      inputs.maxTouchPoints
+      inputs.maxTouchPoints,
+      inputs.viewportHeight
     );
     const cachedMode = lockedTierModeRef.current[tier];
     if (cachedMode) {

@@ -231,9 +231,6 @@ export function AuroraSection({ showHeader = true }: AuroraSectionProps) {
             </div>
           </div>
 
-          <p className="mt-10 font-serif italic text-sm sm:text-base text-[#B8B5B1]/80 text-right">
-            {project.creditNote}
-          </p>
         </div>
       </div>
     </section>

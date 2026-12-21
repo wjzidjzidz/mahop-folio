@@ -2,7 +2,51 @@
   command = "npm run build"
   publish = "dist"
 
+# Explicit valid SPA routes
 [[redirects]]
-  from = "/*"
+  from = "/"
   to = "/index.html"
   status = 200
+
+[[redirects]]
+  from = "/work"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/work/letoile-maho"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/work/mah-star-p"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/work/aurora-de-liage-x-auro-dapunk"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/material"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/about"
+  to = "/index.html"
+  status = 200
+
+# Explicitly return HTTP 404 for internal/legacy asset paths & unknown routes
+[[redirects]]
+  from = "/assets/aistudio/*"
+  to = "/404.html"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/*"
+  to = "/404.html"
+  status = 404
+

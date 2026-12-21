@@ -5,6 +5,7 @@ import { MATERIAL_SWATCHES, type MaterialSwatch } from '../../data/content';
 import { PortfolioImage } from '../PortfolioImage';
 import { MaterialModal } from '../MaterialModal';
 import { AboutSection } from './AboutSection';
+import { useExhibitionStage } from '../../context/ExhibitionStageContext';
 import {
   computeAboutRevealState,
   computeMaterialSampleState,
@@ -12,6 +13,8 @@ import {
   getMappedMaterialSwatches,
   smoothStep,
 } from '../../utils/journeyLogic';
+import { generateJigsawLayout } from '../../utils/puzzleGeometry';
+import { PORTFOLIO_ASSETS } from '../../data/portfolioAssets';
 import { useIsCompactViewport, useReducedMotion } from '../../hooks/useReducedMotion';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -32,43 +35,162 @@ export function MaterialTableSection({
 
   const stageRef = useRef<HTMLElement>(null);
   const triggerElRef = useRef<HTMLElement | null>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
+  const aboutLayerRef = useRef<HTMLDivElement>(null);
+  const aboutInnerRef = useRef<HTMLDivElement>(null);
+  const boardLayerRef = useRef<HTMLDivElement>(null);
+  const swatchRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const pieceRefs = useRef<(SVGPathElement | null)[]>([]);
+  const progressRef = useRef<number>(0);
+  const lastAboutRevealedRef = useRef<boolean>(false);
+
   const [selectedSwatch, setSelectedSwatch] = useState<MaterialSwatch | null>(null);
-  const [dismantleProgress, setDismantleProgress] = useState(0);
+  const [aboutRevealed, setAboutRevealed] = useState<boolean>(false);
 
   const reducedMotion = useReducedMotion();
   const isCompact = useIsCompactViewport();
+  const { setEnvironmentState } = useExhibitionStage();
 
-  // Keep true 24-cell masked puzzle chamber active across desktop, tablet, and responsive viewports when not reduced-motion
+  // Keep true 24-piece interlocking jigsaw chamber active across mobile, tablet, and desktop
   const useUnifiedScrollChamber = continuousAboutTransition && !reducedMotion;
 
-  useEffect(() => {
-    if (!useUnifiedScrollChamber) {
-      setDismantleProgress(0);
-      return;
-    }
+  const jigsawLayout = useMemo(
+    () => (isCompact ? generateJigsawLayout(4, 6, 100, 100) : generateJigsawLayout(6, 4, 100, 100)),
+    [isCompact]
+  );
 
+  // Preload & decode the About artwork early so revealing puzzle pieces never shows a slow-loading image
+  useEffect(() => {
+    if (!useUnifiedScrollChamber || typeof Image === 'undefined') return;
+    const aboutSrc = PORTFOLIO_ASSETS.about.primary.src;
+    if (!aboutSrc) return;
+    const img = new Image();
+    img.src = aboutSrc;
+    img.decode?.().catch(() => {});
+  }, [useUnifiedScrollChamber]);
+
+  // Direct DOM updater: drives all 24 interlocking puzzle pieces, 24 swatches, header, and About reveal
+  // with ZERO React setState re-renders per scroll frame.
+  useEffect(() => {
     const stageEl = stageRef.current;
     if (!stageEl) return;
 
+    const applyProgress = (p: number) => {
+      progressRef.current = p;
+
+      const headerEl = headerRef.current;
+      if (headerEl) {
+        headerEl.style.opacity = String(Number((1 - smoothStep(0.18, 0.45, p)).toFixed(3)));
+      }
+
+      if (boardLayerRef.current) {
+        boardLayerRef.current.style.pointerEvents = p > 0.78 ? 'none' : 'auto';
+      }
+
+      const pieces = jigsawLayout.pieces;
+      const total = mappedSwatches.length;
+      for (let i = 0; i < total; i++) {
+        const swatchEl = swatchRefs.current[i];
+        if (swatchEl) {
+          const vs = computeMaterialSampleState(i, total, p, false);
+          swatchEl.style.opacity = String(vs.opacity);
+          swatchEl.style.transform = `translate3d(0, ${vs.translateY}px, 0) scale(${vs.scale})`;
+          swatchEl.style.pointerEvents = vs.isInteractive ? 'auto' : 'none';
+          const shouldDisable = !vs.isInteractive;
+          if (swatchEl.disabled !== shouldDisable) {
+            swatchEl.disabled = shouldDisable;
+            swatchEl.tabIndex = vs.isInteractive ? 0 : -1;
+          }
+        }
+
+        const piece = pieces[i];
+        const pathEl = pieceRefs.current[i];
+        if (piece && pathEl) {
+          const tile = computePuzzleTileMaskState(piece.index, total, p, false);
+          const liftT = smoothStep(0.0, 0.92, tile.revealProgress);
+          const dx = piece.scatterX * liftT;
+          const dy = piece.scatterY * liftT;
+          const rot = piece.scatterRotateDeg * liftT;
+          const sc = 1 - 0.14 * liftT;
+          const borderOp =
+            p <= 0.08
+              ? 0.08
+              : Number(
+                  Math.min(
+                    0.44,
+                    tile.veilOpacity * (0.14 + 0.34 * Math.sin(tile.revealProgress * Math.PI + 0.15))
+                  ).toFixed(3)
+                );
+
+          pathEl.style.opacity = String(tile.veilOpacity);
+          pathEl.style.strokeOpacity = String(borderOp);
+          pathEl.style.transform = `translate(${dx.toFixed(2)}px, ${dy.toFixed(2)}px) rotate(${rot.toFixed(
+            2
+          )}deg) scale(${sc.toFixed(3)})`;
+        }
+      }
+
+      const aboutState = computeAboutRevealState(p, false, false);
+      if (aboutLayerRef.current) {
+        aboutLayerRef.current.style.pointerEvents = aboutState.isRevealed ? 'auto' : 'none';
+      }
+      if (aboutInnerRef.current) {
+        const innerOpacity = Math.max(aboutState.headingOpacity, aboutState.illustrationOpacity, aboutState.textOpacity);
+        aboutInnerRef.current.style.opacity = String(innerOpacity);
+        aboutInnerRef.current.style.transform = `translate3d(0, ${(aboutState.translateY * 0.4).toFixed(2)}px, 0)`;
+      }
+
+      if (lastAboutRevealedRef.current !== aboutState.isRevealed) {
+        lastAboutRevealedRef.current = aboutState.isRevealed;
+        setAboutRevealed(aboutState.isRevealed);
+      }
+    };
+
     const ctx = gsap.context(() => {
+      // Strictly pause and hide WebGL once user enters Material Table / About / Footer —
+      // even after a fast jump or scrollbar drag past MAH★P and Aurora.
       ScrollTrigger.create({
         trigger: stageEl,
-        start: 'top top',
-        end: 'bottom bottom',
-        scrub: true,
-        onUpdate: (self) => {
-          const next = Number(self.progress.toFixed(3));
-          setDismantleProgress((prev) =>
-            prev === next || (Math.abs(prev - next) < 0.003 && next > 0 && next < 1)
-              ? prev
-              : next
-          );
+        start: 'top 78%',
+        end: 'bottom top',
+        onEnter: () => setEnvironmentState('ambient-archive', 0, 0, 0),
+        onEnterBack: () => setEnvironmentState('ambient-archive', 0, 0, 0),
+        onLeave: () => setEnvironmentState('ambient-archive', 0, 0, 0),
+        onRefresh: (self) => {
+          if (self.isActive || window.scrollY >= self.start) {
+            setEnvironmentState('ambient-archive', 0, 0, 0);
+          }
         },
       });
+
+      if (useUnifiedScrollChamber) {
+        applyProgress(0);
+        ScrollTrigger.create({
+          trigger: stageEl,
+          start: 'top top',
+          end: 'bottom bottom',
+          scrub: true,
+          onUpdate: (self) => {
+            applyProgress(self.progress);
+          },
+          onRefresh: (self) => {
+            applyProgress(self.progress);
+          },
+        });
+      }
     }, stageRef);
 
+    // Also guard against jumping directly below #material-table (e.g. straight to footer)
+    const ensurePausedIfBelow = () => {
+      const rect = stageEl.getBoundingClientRect();
+      if (rect.top < window.innerHeight * 0.85) {
+        setEnvironmentState('ambient-archive', 0, 0, 0);
+      }
+    };
+    ensurePausedIfBelow();
+
     return () => ctx.revert();
-  }, [useUnifiedScrollChamber]);
+  }, [useUnifiedScrollChamber, jigsawLayout, mappedSwatches.length, setEnvironmentState]);
 
   const handleOpenSwatch = (swatch: MaterialSwatch, target: HTMLElement) => {
     triggerElRef.current = target;
@@ -79,16 +201,6 @@ export function MaterialTableSection({
     setSelectedSwatch(null);
   };
 
-  const aboutRevealState = computeAboutRevealState(
-    dismantleProgress,
-    reducedMotion,
-    false
-  );
-
-  const boardHeaderOpacity = useUnifiedScrollChamber
-    ? Number((1 - smoothStep(0.18, 0.45, dismantleProgress)).toFixed(3))
-    : 1;
-
   const renderSpecimenBoard = (isInteractiveProgress: boolean) => (
     <div
       className={`w-full max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-14 ${
@@ -96,10 +208,10 @@ export function MaterialTableSection({
       }`}
     >
       <div
+        ref={headerRef}
         className={`flex flex-col sm:flex-row sm:items-end justify-between gap-3 ${
           isInteractiveProgress ? 'mb-3 sm:mb-5' : 'mb-8 sm:mb-10'
         }`}
-        style={{ opacity: boardHeaderOpacity }}
       >
         <div>
           <span className="font-mono text-[10px] tracking-[0.32em] uppercase text-[#B8B5B1] block mb-1.5">
@@ -129,30 +241,18 @@ export function MaterialTableSection({
       >
         {mappedSwatches.map((swatch, index) => {
           if (!swatch.image) return null;
-          const visualState = isInteractiveProgress
-            ? computeMaterialSampleState(
-                index,
-                mappedSwatches.length,
-                dismantleProgress,
-                false
-              )
-            : { opacity: 1, translateY: 0, scale: 1, isInteractive: true };
 
           return (
             <button
               key={swatch.id}
+              ref={(el) => {
+                swatchRefs.current[index] = el;
+              }}
               type="button"
               data-testid={`material-swatch-${String(index + 1).padStart(2, '0')}`}
               onClick={(e) => handleOpenSwatch(swatch, e.currentTarget)}
-              disabled={!visualState.isInteractive}
-              tabIndex={visualState.isInteractive ? 0 : -1}
               aria-label={`Inspect ${swatch.label}: ${swatch.textureHint}`}
-              className="group relative flex flex-col items-center text-center min-h-[44px] focus-visible:outline-2 focus-visible:outline-[#F5F3EF] focus-visible:outline-offset-4"
-              style={{
-                opacity: visualState.opacity,
-                transform: `translate3d(0, ${visualState.translateY}px, 0) scale(${visualState.scale})`,
-                pointerEvents: visualState.isInteractive ? 'auto' : 'none',
-              }}
+              className="group relative flex flex-col items-center text-center min-h-[44px] focus-visible:outline-2 focus-visible:outline-[#F5F3EF] focus-visible:outline-offset-4 will-change-transform"
             >
               <div
                 className={`w-full flex items-center justify-center p-1 ${
@@ -178,71 +278,77 @@ export function MaterialTableSection({
     </div>
   );
 
+  const revealedStaticState = useMemo(
+    () => computeAboutRevealState(1, false, true),
+    []
+  );
+
   if (useUnifiedScrollChamber) {
-    // True Masked Puzzle Transition:
-    // Full About rests beneath 24 deterministic opaque puzzle tiles matching the 24 swatch positions.
-    // As each sample leaves, its corresponding puzzle tile opens piece-by-piece via clip-path inset,
-    // reversing identically when scrolling upward.
     return (
       <>
         <section
           ref={stageRef}
           id="material-table"
           data-testid="section-material-table"
-          className="relative z-20 w-full bg-black text-[#F5F3EF] min-h-[300vh]"
+          className="relative z-20 w-full bg-black text-[#F5F3EF] min-h-[225svh] md:min-h-[240vh]"
         >
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 top-0 h-20 z-30 bg-gradient-to-b from-[#09080A] to-transparent"
           />
           <div className="sticky top-0 h-[100svh] w-full overflow-hidden flex items-center justify-center">
-            {/* Layer 1: Authentic About Composition waiting underneath */}
+            {/* Layer 1: Authentic Preloaded About Composition waiting underneath */}
             <div
+              ref={aboutLayerRef}
               className="absolute inset-0 z-10 flex items-center justify-center"
               style={{
-                pointerEvents: aboutRevealState.isRevealed ? 'auto' : 'none',
+                pointerEvents: aboutRevealed ? 'auto' : 'none',
               }}
             >
-              <AboutSection
-                revealState={aboutRevealState}
-                embeddedInChamber={true}
-              />
+              <div ref={aboutInnerRef} className="w-full h-full will-change-transform">
+                <AboutSection
+                  revealState={{ ...revealedStaticState, isRevealed: aboutRevealed }}
+                  embeddedInChamber={true}
+                />
+              </div>
             </div>
 
-            {/* Layer 2: Deterministic 24-Tile Puzzle Curtain Mask over About */}
+            {/* Layer 2: Authentic 24-Piece Interlocking SVG Jigsaw Mask over About */}
             <div
               aria-hidden="true"
               data-testid="about-puzzle-mask-grid"
-              className="pointer-events-none absolute inset-0 z-15 grid grid-cols-4 md:grid-cols-6 grid-rows-6 md:grid-rows-4"
+              data-puzzle-layout={isCompact ? '4x6' : '6x4'}
+              className="pointer-events-none absolute inset-0 z-15 flex items-center justify-center overflow-hidden"
             >
-              {mappedSwatches.map((sw, idx) => {
-                const tile = computePuzzleTileMaskState(
-                  idx,
-                  mappedSwatches.length,
-                  dismantleProgress,
-                  false
-                );
-                return (
-                  <div
-                    key={sw.id}
-                    data-puzzle-tile={String(idx + 1).padStart(2, '0')}
-                    className="w-full h-full bg-black"
+              <svg
+                className="w-full h-full block"
+                viewBox={`0 0 ${jigsawLayout.viewBoxWidth} ${jigsawLayout.viewBoxHeight}`}
+                preserveAspectRatio="xMidYMid slice"
+              >
+                {jigsawLayout.pieces.map((piece, idx) => (
+                  <path
+                    key={piece.index}
+                    ref={(el) => {
+                      pieceRefs.current[idx] = el;
+                    }}
+                    data-puzzle-tile={String(piece.index + 1).padStart(2, '0')}
+                    data-puzzle-piece="interlocking"
+                    d={piece.path}
+                    fill="#060608"
+                    stroke="#F5F3EF"
+                    strokeOpacity={0.08}
+                    strokeWidth={0.95}
+                    strokeLinejoin="round"
                     style={{
-                      opacity: tile.veilOpacity,
-                      clipPath: `inset(${tile.insetPercent}% ${tile.insetPercent}% ${tile.insetPercent}% ${tile.insetPercent}%)`,
+                      transformOrigin: `${piece.centerX}px ${piece.centerY}px`,
                     }}
                   />
-                );
-              })}
+                ))}
+              </svg>
             </div>
 
             {/* Layer 3: Foreground 24-Swatch Specimen Board Dismantling Organically */}
-            <div
-              className="relative z-20 w-full h-full"
-              style={{
-                pointerEvents: dismantleProgress > 0.78 ? 'none' : 'auto',
-              }}
-            >
+            <div ref={boardLayerRef} className="relative z-20 w-full h-full">
               {renderSpecimenBoard(true)}
             </div>
           </div>

@@ -129,7 +129,7 @@ function ShaderWarmup({ isActive }: { isActive: boolean }) {
     if (warmedRef.current || !isActive) return;
     warmedRef.current = true;
 
-    const timer = window.setTimeout(() => {
+    const runWarmup = () => {
       try {
         const hiddenGroups: THREE.Object3D[] = [];
         scene.traverse((obj) => {
@@ -145,9 +145,26 @@ function ShaderWarmup({ isActive }: { isActive: boolean }) {
       } catch {
         // Non-fatal; shaders compile normally on demand
       }
-    }, 60);
+    };
 
-    return () => window.clearTimeout(timer);
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    let timerId: number | undefined;
+    let idleId: number | undefined;
+    if (typeof win.requestIdleCallback === 'function') {
+      idleId = win.requestIdleCallback(runWarmup, { timeout: 600 });
+    } else {
+      timerId = window.setTimeout(runWarmup, 420);
+    }
+
+    return () => {
+      if (idleId !== undefined && typeof win.cancelIdleCallback === 'function') {
+        win.cancelIdleCallback(idleId);
+      }
+      if (timerId !== undefined) window.clearTimeout(timerId);
+    };
   }, [gl, scene, camera, isActive]);
 
   return null;
@@ -247,10 +264,6 @@ function InvalidationController({
   useEffect(() => {
     if (isStatic || !isWebGLScene || !isSoftwareGl || menuOpen || documentHidden) return;
     invalidate();
-    const timer = window.setInterval(() => {
-      invalidate();
-    }, 90);
-    return () => window.clearInterval(timer);
   }, [isStatic, isSoftwareGl, isWebGLScene, menuOpen, documentHidden, invalidate, sceneId]);
 
   return null;

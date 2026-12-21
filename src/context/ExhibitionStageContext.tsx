@@ -216,6 +216,8 @@ export function ExhibitionStageProvider({
       opacity?: number,
       dim?: number
     ) => {
+      const prevProgress = scrollProgressRef.current;
+      const progressChanged = Math.abs(progress - prevProgress) > 0.0005;
       scrollProgressRef.current = progress;
 
       let visualsChanged = false;
@@ -231,7 +233,8 @@ export function ExhibitionStageProvider({
         notifyVisualListeners();
       }
 
-      if (lastEmittedSceneRef.current !== nextScene) {
+      const sceneChanged = lastEmittedSceneRef.current !== nextScene;
+      if (sceneChanged) {
         lastEmittedSceneRef.current = nextScene;
         setSceneId(nextScene);
         if (typeof window !== 'undefined') {
@@ -243,7 +246,7 @@ export function ExhibitionStageProvider({
         }
       }
 
-      if (typeof window !== 'undefined') {
+      if ((sceneChanged || progressChanged || visualsChanged) && typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('mahop:env-progress'));
       }
     },

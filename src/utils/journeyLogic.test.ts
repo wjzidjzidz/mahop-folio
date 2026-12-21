@@ -28,6 +28,7 @@ import {
   type MobilePlanetaryScrubState,
   type PlanetKind,
 } from './journeyLogic';
+import { generateJigsawLayout } from './puzzleGeometry';
 
 test('getMappedMaterialSwatches returns strictly the 24 mapped items without inventing unresolved records', () => {
   const mapped = getMappedMaterialSwatches(MATERIAL_SWATCHES);
@@ -188,13 +189,16 @@ test('computeHeroGatewayMetrics & computeHeroStarDetachState detach Hero star do
   assert.equal(reduced.lettersOpacity, 1);
 });
 
-test('computeChapterStageMetrics keeps chapter entry & portal clean with zero dark dim and recedes for foreground photos', () => {
+test('computeChapterStageMetrics establishes title FIRST at entry before portal dives and recedes for foreground photos', () => {
+  const start = computeChapterStageMetrics(0, false);
   const entry = computeChapterStageMetrics(0.18, false);
   const portalEnd = computeChapterStageMetrics(0.50, false);
   const foreground = computeChapterStageMetrics(0.80, false);
   const settled = computeChapterStageMetrics(0.95, false);
 
+  assert.ok(start.titleOpacity >= 0.88, `Expected title visible first at entry, got ${start.titleOpacity}`);
   assert.equal(entry.chapterPhase, 'entering');
+  assert.equal(entry.titleOpacity, 1);
   assert.equal(entry.backdropDim, 0);
   assert.equal(portalEnd.backdropDim, 0);
   assert.ok(portalEnd.titleOpacity > 0.9);
@@ -282,13 +286,14 @@ test('computeStarCompanionState and computeContactStarMorph transform cleanly wi
 });
 
 test('classifyDeviceTier and resolvePlanetaryRenderMode keep phones 2D, preserve desktop 3D, and gate tablets by capability', () => {
-  assert.equal(classifyDeviceTier(390, true, 5), 'phone');
-  assert.equal(classifyDeviceTier(767, false, 0), 'phone');
-  assert.equal(classifyDeviceTier(768, true, 5), 'tablet');
-  assert.equal(classifyDeviceTier(1023, false, 0), 'tablet');
-  assert.equal(classifyDeviceTier(1024, true, 5), 'tablet');
-  assert.equal(classifyDeviceTier(1024, false, 0), 'desktop');
-  assert.equal(classifyDeviceTier(1440, false, 0), 'desktop');
+  assert.equal(classifyDeviceTier(390, true, 5, 844), 'phone');
+  assert.equal(classifyDeviceTier(844, true, 5, 390), 'phone');
+  assert.equal(classifyDeviceTier(767, false, 0, 900), 'phone');
+  assert.equal(classifyDeviceTier(768, true, 5, 1024), 'tablet');
+  assert.equal(classifyDeviceTier(1023, false, 0, 768), 'tablet');
+  assert.equal(classifyDeviceTier(1024, true, 5, 768), 'tablet');
+  assert.equal(classifyDeviceTier(1024, false, 0, 768), 'desktop');
+  assert.equal(classifyDeviceTier(1440, false, 0, 900), 'desktop');
 
   // Phones always resolve to 2D even on fast hardware
   assert.equal(
@@ -382,12 +387,12 @@ test('computePlanetary2DTransitionState smoothly orchestrates gateway -> overvie
   assert.equal(gwEnd.overviewLiftYPercent, overview.overviewLiftYPercent);
   assert.equal(gwEnd.overviewScale, overview.overviewScale);
 
-  const focus = computePlanetary2DTransitionState('uranus', 0.10, false);
+  const focus = computePlanetary2DTransitionState('uranus', 0.15, false);
   assert.equal(focus.focusPlanet, 'uranus');
   assert.ok(focus.planetFocusScale.uranus > 1.2);
   assert.ok(focus.planetFadeOpacity.mars < 0.6);
 
-  const portalCrossing = computePlanetary2DTransitionState('uranus', 0.20, false);
+  const portalCrossing = computePlanetary2DTransitionState('uranus', 0.24, false);
   assert.ok(portalCrossing.portalVeilOpacity > 0.5);
   assert.ok(portalCrossing.portalIrisRadiusPercent > 15 && portalCrossing.portalIrisRadiusPercent < 140);
   assert.ok(portalCrossing.interiorWorldOpacity > 0);
@@ -407,22 +412,21 @@ test('computePlanetary2DTransitionState smoothly orchestrates gateway -> overvie
   assert.equal(reduced.portalVeilOpacity, 0);
 });
 
-test('stepMobilePlanetaryScrubState prevents fast-swipe skipping, preserves slow attachment, and reverses immediately', () => {
-  // 1) Fast downward swipe from 0 -> 0.45: must NOT jump straight to 0.45 in a few frames
+test('stepMobilePlanetaryScrubState stays responsive without stalling on fast swipes and reverses immediately', () => {
+  // 1) Fast downward swipe from 0 -> 0.45 progresses visibly without freezing
   let state: MobilePlanetaryScrubState = { sceneId: 'uranus', progress: 0 };
   for (let i = 0; i < 6; i++) {
     state = stepMobilePlanetaryScrubState(state, 'uranus', 0.45, 0.016, false, false);
   }
-  // After ~96ms, still passing through early focus/portal stages cleanly
-  assert.ok(state.progress > 0.02 && state.progress < 0.12);
+  assert.ok(state.progress > 0.10 && state.progress < 0.36);
 
-  // Continues sweeping cleanly through portal -> arrives at 0.45 after sustained frames
-  for (let i = 0; i < 90; i++) {
+  // Settles crisply at 0.45 within a fraction of a second
+  for (let i = 0; i < 45; i++) {
     state = stepMobilePlanetaryScrubState(state, 'uranus', 0.45, 0.016, false, false);
   }
   assert.ok(Math.abs(state.progress - 0.45) < 0.01);
 
-  // 2) Fast downward cross-chapter jump from overview -> mars at target 0.36 seeds from 0 so portal unfolds
+  // 2) Fast downward cross-chapter jump from overview -> mars at target 0.36 never freezes at 0
   const entered = stepMobilePlanetaryScrubState(
     { sceneId: 'letoile-overview', progress: 0.9 },
     'mars',
@@ -432,7 +436,7 @@ test('stepMobilePlanetaryScrubState prevents fast-swipe skipping, preserves slow
     false
   );
   assert.equal(entered.sceneId, 'mars');
-  assert.ok(entered.progress > 0 && entered.progress < 0.03);
+  assert.ok(entered.progress > 0.15 && entered.progress < 0.36);
 
   // 3) Immediate direction reversal on the very next frame
   const mid: MobilePlanetaryScrubState = { sceneId: 'mercury', progress: 0.28 };
@@ -446,6 +450,21 @@ test('stepMobilePlanetaryScrubState prevents fast-swipe skipping, preserves slow
   const reduced = stepMobilePlanetaryScrubState(mid, 'mars', 0.55, 0.016, true, false);
   assert.equal(reduced.sceneId, 'mars');
   assert.equal(reduced.progress, 0.55);
+});
+
+test('generateJigsawLayout produces 24 interlocking cubic-Bezier pieces for both 6x4 desktop and 4x6 mobile', () => {
+  const desktop = generateJigsawLayout(6, 4);
+  assert.equal(desktop.pieces.length, 24);
+  assert.equal(desktop.viewBoxWidth, 600);
+  assert.equal(desktop.viewBoxHeight, 400);
+  // Every interior piece contains cubic Bezier tab/socket curves ('C ')
+  assert.ok(desktop.pieces.every((p) => p.path.startsWith('M ') && p.path.endsWith(' Z') && p.path.includes(' C ')));
+
+  const mobile = generateJigsawLayout(4, 6);
+  assert.equal(mobile.pieces.length, 24);
+  assert.equal(mobile.viewBoxWidth, 400);
+  assert.equal(mobile.viewBoxHeight, 600);
+  assert.ok(mobile.pieces.every((p) => p.path.includes(' C ')));
 });
 
 test('evaluateWebGLFramePacing requires sustained slow pacing before scaling down and ignores transient spikes or software GL', () => {

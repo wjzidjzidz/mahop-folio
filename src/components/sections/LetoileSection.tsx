@@ -31,10 +31,10 @@ const ROMAN_NUMERALS = ['I', 'II', 'III', 'IV'] as const;
 // Tailored mobile (< 768px) portal scroll runways so each planetary sequence unfolds naturally
 // across ~195–230% viewport height without altering md: (tablet/desktop 235vh) behaviour.
 const MOBILE_PORTAL_RUNWAY_CLASSES: Record<string, string> = {
-  mercury: 'relative min-h-[230svh] md:min-h-[235vh]',
-  uranus: 'relative min-h-[215svh] md:min-h-[235vh]',
-  pluto: 'relative min-h-[195svh] md:min-h-[235vh]',
-  mars: 'relative min-h-[225svh] md:min-h-[235vh]',
+  mercury: 'relative min-h-[155svh] md:min-h-[165vh]',
+  uranus: 'relative min-h-[150svh] md:min-h-[165vh]',
+  pluto: 'relative min-h-[145svh] md:min-h-[165vh]',
+  mars: 'relative min-h-[155svh] md:min-h-[165vh]',
 };
 
 export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
@@ -159,11 +159,16 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
         if (!chapterId) return;
         const titleEl = chapterEl.querySelector<HTMLElement>('[data-chapter-title]');
 
+        let lastTitleOp = '';
         const syncChapter = (progress: number) => {
           const metrics = computeChapterStageMetrics(progress, reducedMotion);
           emitEnv(chapterId, progress, metrics);
           if (titleEl) {
-            titleEl.style.opacity = String(metrics.titleOpacity);
+            const nextOp = String(metrics.titleOpacity);
+            if (lastTitleOp !== nextOp) {
+              lastTitleOp = nextOp;
+              titleEl.style.opacity = nextOp;
+            }
           }
         };
 
@@ -223,13 +228,17 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
     }, sectionRef);
 
     const sectionEl = sectionRef.current;
+    let mounted = true;
+    let lastObservedHeight = sectionEl ? Math.round(sectionEl.getBoundingClientRect().height) : 0;
     let refreshTimer: number | undefined;
     const scheduleRefresh = () => {
+      if (!mounted) return;
       if (refreshTimer) window.clearTimeout(refreshTimer);
       refreshTimer = window.setTimeout(() => {
+        if (!mounted) return;
         ScrollTrigger.refresh();
         ScrollTrigger.update();
-      }, 60);
+      }, 120);
     };
 
     const handleCaptureLoad = (event: Event) => {
@@ -242,7 +251,10 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
 
     let resizeObserver: ResizeObserver | undefined;
     if (sectionEl && typeof ResizeObserver !== 'undefined') {
-      resizeObserver = new ResizeObserver(() => {
+      resizeObserver = new ResizeObserver((entries) => {
+        const nextH = Math.round(entries[0]?.contentRect.height ?? 0);
+        if (Math.abs(nextH - lastObservedHeight) < 8) return;
+        lastObservedHeight = nextH;
         scheduleRefresh();
       });
       resizeObserver.observe(sectionEl);
@@ -256,6 +268,7 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
     }
 
     return () => {
+      mounted = false;
       fontsCancelled = true;
       if (refreshTimer) window.clearTimeout(refreshTimer);
       sectionEl?.removeEventListener('load', handleCaptureLoad, true);
@@ -408,7 +421,7 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
             className={
               reducedMotion
                 ? 'relative px-5 sm:px-8 lg:px-14 pt-24 pb-12'
-                : 'relative min-h-[195svh] md:min-h-[190vh]'
+                : 'relative min-h-[140svh] md:min-h-[145vh]'
             }
           >
             <div
@@ -492,9 +505,6 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
               className="hidden md:block absolute right-0 lg:right-6 bottom-6 w-[21%] max-w-[290px] h-auto object-contain animate-cutout-drift"
             />
           </div>
-          <p className="mt-6 text-center font-serif italic text-sm sm:text-base text-[#B8B5B1]/80">
-            {project.creditNote}
-          </p>
         </div>
 
         {/* 6 Editorial Photographs (p. 7) — Unboxed Asymmetric Gallery Bands */}
@@ -573,7 +583,7 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                 className={
                   reducedMotion
                     ? 'relative min-h-[54svh] flex flex-col justify-end px-5 sm:px-10 lg:px-16 pb-12 pointer-events-none'
-                    : MOBILE_PORTAL_RUNWAY_CLASSES[chapterId] || 'relative min-h-[215svh] md:min-h-[235vh]'
+                    : MOBILE_PORTAL_RUNWAY_CLASSES[chapterId] || 'relative min-h-[150svh] md:min-h-[165vh]'
                 }
               >
                 <div
@@ -586,6 +596,7 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                   <div
                     data-chapter-title
                     className="relative z-10 max-w-7xl w-full mx-auto transition-opacity duration-200 drop-shadow-[0_2px_14px_rgba(0,0,0,0.72)]"
+                    style={{ opacity: 1 }}
                   >
                     <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-3">
                       <span

@@ -324,22 +324,23 @@ export function computeChapterStageMetrics(
 
   const p = clamp01(progress);
 
-  if (p < 0.56) {
-    const titleT = smoothStep(0.24, 0.41, p);
+  if (p < 0.58) {
+    // Establish the planet chapter title FIRST at high legibility before portal immersion peaks
+    const titleT = smoothStep(0.0, 0.1, p);
     return {
       sceneOpacity: 1,
       backdropDim: 0,
-      titleOpacity: Number((0.12 + 0.88 * titleT).toFixed(4)),
+      titleOpacity: Number((0.9 + 0.1 * titleT).toFixed(4)),
       chapterPhase: 'entering',
     };
   }
 
   if (p <= 0.88) {
-    const recedeT = smoothStep(0.56, 0.88, p);
+    const recedeT = smoothStep(0.58, 0.88, p);
     return {
       sceneOpacity: Number((1.0 - 0.78 * recedeT).toFixed(4)),
       backdropDim: Number((0.14 + 0.54 * recedeT).toFixed(4)),
-      titleOpacity: Number((1.0 - 0.32 * smoothStep(0.70, 0.88, p)).toFixed(4)),
+      titleOpacity: Number((1.0 - 0.32 * smoothStep(0.72, 0.88, p)).toFixed(4)),
       chapterPhase: 'foreground',
     };
   }
@@ -614,17 +615,18 @@ export function computeSolarSystemState(
   }
 
   const targetSpec = SOLAR_PLANET_SPECS[sceneId];
-  const portalApproach = reducedMotion ? 1 : smoothStep(0.05, 0.30, p);
-  const portalEntry = reducedMotion ? 1 : smoothStep(0.24, 0.43, p);
-  const recedeFactor = reducedMotion ? 0.25 : smoothStep(0.56, 0.94, p);
+  // Title establishes first (0.00..0.12) before portal approach accelerates
+  const portalApproach = reducedMotion ? 1 : smoothStep(0.11, 0.34, p);
+  const portalEntry = reducedMotion ? 1 : smoothStep(0.28, 0.48, p);
+  const recedeFactor = reducedMotion ? 0.25 : smoothStep(0.58, 0.94, p);
 
   // Bell-curve atmospheric mist crossing as the camera pierces the planet's outer rim
   const veilPeak = Math.sin(clamp01((portalEntry - 0.04) / 0.92) * Math.PI);
   const portalVeilOpacity = reducedMotion ? 0 : Number((veilPeak * 0.42).toFixed(4));
 
   // Exterior 4-planet shell glides forward into the lens then hands off cleanly to interior world
-  const exteriorOpacity = Number((1 - smoothStep(0.27, 0.40, p)).toFixed(4));
-  const interiorWorldOpacity = Number(smoothStep(0.27, 0.43, p).toFixed(4));
+  const exteriorOpacity = Number((1 - smoothStep(0.31, 0.45, p)).toFixed(4));
+  const interiorWorldOpacity = Number(smoothStep(0.31, 0.47, p).toFixed(4));
 
   // Stage A camera: approaches target planet center smoothly
   const approachCam: [number, number, number] = [
@@ -742,19 +744,19 @@ export function computePlanetJourneyState(
 
   if (t < 0.16) {
     phase = 'selection';
-    portalProgress = smoothStep(0, 0.16, t) * 0.07;
+    portalProgress = smoothStep(0, 0.16, t) * 0.11;
   } else if (t < 0.56) {
     phase = 'approach';
     const localT = smoothStep(0.16, 0.56, t);
-    portalProgress = lerp(0.07, 0.28, localT);
+    portalProgress = lerp(0.11, 0.33, localT);
   } else if (t < 0.80) {
     phase = 'entry';
     const localT = smoothStep(0.56, 0.80, t);
-    portalProgress = lerp(0.28, 0.44, localT);
+    portalProgress = lerp(0.33, 0.49, localT);
   } else {
     phase = 'arrival';
     const localT = smoothStep(0.80, 1.0, t);
-    portalProgress = lerp(0.44, 0.50, localT);
+    portalProgress = lerp(0.49, 0.56, localT);
   }
 
   return {
@@ -1057,9 +1059,18 @@ export interface PlanetaryCapabilitySnapshot {
 export function classifyDeviceTier(
   viewportWidth: number,
   isCoarsePointer = false,
-  maxTouchPoints = 0
+  maxTouchPoints = 0,
+  viewportHeight = 900
 ): DeviceTier {
   if (!Number.isFinite(viewportWidth) || viewportWidth < 768) {
+    return 'phone';
+  }
+  if (
+    isCoarsePointer &&
+    maxTouchPoints > 0 &&
+    Number.isFinite(viewportHeight) &&
+    Math.min(viewportWidth, viewportHeight) < 520
+  ) {
     return 'phone';
   }
   if (viewportWidth < 1024) {
@@ -1229,16 +1240,17 @@ export function computePlanetary2DTransitionState(
     };
   }
 
-  const focusT = smoothStep(0.01, 0.14, p);
-  const othersFade = 1 - smoothStep(0.01, 0.12, p);
-  const portalT = smoothStep(0.10, 0.28, p);
-  const irisRadius = lerp(0, 145, smoothStep(0.12, 0.28, p));
-  const veilPeak = Math.sin(clamp01((p - 0.10) / 0.18) * Math.PI);
-  const portalVeilOpacity = p >= 0.10 && p <= 0.28 ? Number((veilPeak * 0.78).toFixed(4)) : 0;
-  const exteriorOpacity = Number((1 - smoothStep(0.16, 0.27, p)).toFixed(4));
-  const interiorWorldOpacity = Number(smoothStep(0.12, 0.27, p).toFixed(4));
-  const worldParallaxProgress = Number(clamp01((p - 0.18) / 0.82).toFixed(4));
-  const recedeFactor = Number(smoothStep(0.56, 0.94, p).toFixed(4));
+  // Establish title first before the 2D portal expansion sweeps across the viewport
+  const focusT = smoothStep(0.06, 0.18, p);
+  const othersFade = 1 - smoothStep(0.06, 0.16, p);
+  const portalT = smoothStep(0.14, 0.34, p);
+  const irisRadius = lerp(0, 145, smoothStep(0.16, 0.34, p));
+  const veilPeak = Math.sin(clamp01((p - 0.14) / 0.20) * Math.PI);
+  const portalVeilOpacity = p >= 0.14 && p <= 0.34 ? Number((veilPeak * 0.78).toFixed(4)) : 0;
+  const exteriorOpacity = Number((1 - smoothStep(0.20, 0.33, p)).toFixed(4));
+  const interiorWorldOpacity = Number(smoothStep(0.16, 0.33, p).toFixed(4));
+  const worldParallaxProgress = Number(clamp01((p - 0.22) / 0.78).toFixed(4));
+  const recedeFactor = Number(smoothStep(0.58, 0.94, p).toFixed(4));
 
   const targetExpandScale = Number(lerp(1, 5.4, portalT).toFixed(3));
   const targetFocusScale = Number(lerp(1, 1.85, focusT).toFixed(3));
@@ -1323,7 +1335,7 @@ export function stepMobilePlanetaryScrubState(
   const dt = Math.max(0.001, Math.min(0.05, dtSec));
   let activeProgress = clamp01(current.progress);
 
-  // Handle cross-scene transitions cleanly without teleporting past a chapter's portal
+  // Handle cross-scene transitions smoothly without ever freezing at 0 on fast mobile swipes
   if (current.sceneId !== targetSceneId) {
     const prevOrder = PLANETARY_SCENE_ORDER[current.sceneId] ?? 0;
     const nextOrder = PLANETARY_SCENE_ORDER[targetSceneId] ?? 0;
@@ -1331,11 +1343,10 @@ export function stepMobilePlanetaryScrubState(
 
     if (isPlanetChapterScene(targetSceneId)) {
       if (movingDownward) {
-        // Seed near chapter entry (0) so a rapid swipe sweeps progressively through the full portal
-        activeProgress = clampedTarget <= 0.04 ? clampedTarget : 0;
+        // Seed gently behind target when jumping straight into mid-chapter, never locking at 0
+        activeProgress = Math.max(0, Math.min(clampedTarget, Math.max(0.08, clampedTarget - 0.18)));
       } else {
-        // Reversing upward from a later chapter (e.g., Uranus -> Mercury): stay near the target gallery edge
-        activeProgress = Math.min(1, Math.max(clampedTarget, Math.min(0.92, clampedTarget + 0.06)));
+        activeProgress = Math.min(1, Math.max(clampedTarget, Math.min(0.92, clampedTarget + 0.08)));
       }
     } else {
       activeProgress = clampedTarget;
@@ -1343,7 +1354,7 @@ export function stepMobilePlanetaryScrubState(
   }
 
   const delta = clampedTarget - activeProgress;
-  if (Math.abs(delta) < 0.0008) {
+  if (Math.abs(delta) < 0.001) {
     return {
       sceneId: targetSceneId,
       progress: Number(clampedTarget.toFixed(4)),
@@ -1351,16 +1362,15 @@ export function stepMobilePlanetaryScrubState(
   }
 
   const isReversing = delta < 0;
-  const inPortalWindow = activeProgress < 0.34;
-  // Responsive damping (lambda) so slow thumb drags stay 1:1, paired with a portal velocity cap
-  // so fast flicks glide smoothly through intermediate portal layers instead of skipping them.
-  const lambda = isReversing ? 9.5 : 7.8;
+  const inPortalWindow = activeProgress < 0.36;
+  // Crisp, non-stalling responsiveness so touch scrolling NEVER feels frozen or disconnected
+  const lambda = isReversing ? 18.0 : 15.0;
   const expStep = Math.abs(delta) * (1 - Math.exp(-lambda * dt));
   const maxRatePerSec = isReversing
-    ? 0.78
+    ? 2.4
     : inPortalWindow
-      ? 0.44
-      : 0.96;
+      ? 1.85
+      : 2.6;
   const step = Math.min(expStep, maxRatePerSec * dt);
   const nextProgress = clamp01(activeProgress + Math.sign(delta) * step);
 

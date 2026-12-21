@@ -113,9 +113,12 @@ export function MahStarPSection({ showHeader = true }: MahStarPSectionProps) {
           if (self.isActive) emitNature(self.progress);
         },
         onUpdate: (self) => {
-          const q = Number(self.progress.toFixed(3));
-          setNatureProgress((prev) => (Math.abs(prev - q) >= 0.004 || q === 0 || q === 1 ? q : prev));
-          if (self.isActive) emitNature(self.progress);
+          if (self.isActive) {
+            emitNature(self.progress);
+          } else {
+            const q = Number(self.progress.toFixed(3));
+            setNatureProgress((prev) => (Math.abs(prev - q) >= 0.008 || q === 0 || q === 1 ? q : prev));
+          }
         },
       });
 
@@ -192,9 +195,6 @@ export function MahStarPSection({ showHeader = true }: MahStarPSectionProps) {
               <div className="space-y-1 text-left lg:text-right">
                 <p className="font-serif italic text-lg sm:text-xl text-neutral-800">
                   Photography {project.credits[0].name} · Model {project.credits[1].name}
-                </p>
-                <p className="font-mono text-[10px] tracking-[0.12em] text-neutral-600">
-                  {project.creditNote}
                 </p>
               </div>
             </div>
