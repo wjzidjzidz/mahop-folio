@@ -8,9 +8,16 @@ import { useExhibitionStage } from '../../context/ExhibitionStageContext';
 import {
   computeChapterStageMetrics,
   computePlanetJourneyState,
+  getNextPlanet,
+  getPreviousPlanet,
   type EnvironmentSceneId,
+  type PlanetaryTransitionMode,
   type PlanetKind,
 } from '../../utils/journeyLogic';
+import {
+  preloadAdjacentPlanets,
+  preloadPlanetAssets,
+} from '../../utils/planetaryAssetLoader';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -45,14 +52,48 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
   const { setEnvironmentState, planetJourneyRef, cancelPlanetJourneyRef } = useExhibitionStage();
   const project = PROJECTS.letoile;
   const [selectedPlanet, setSelectedPlanet] = useState<PlanetKind | null>(null);
+  const [eagerPlanets, setEagerPlanets] = useState<Partial<Record<PlanetKind, boolean>>>({
+    mercury: true,
+  });
+  const prewarmedRef = useRef<Set<EnvironmentSceneId>>(new Set());
 
   useEffect(() => {
+    const markAdjacentEager = (scene: EnvironmentSceneId) => {
+      if (prewarmedRef.current.has(scene)) return;
+      prewarmedRef.current.add(scene);
+      preloadAdjacentPlanets(scene);
+      setEagerPlanets((prev) => {
+        const next = { ...prev };
+        let changed = false;
+        const enable = (p: PlanetKind | null) => {
+          if (p && !next[p]) {
+            next[p] = true;
+            changed = true;
+          }
+        };
+        if (scene === 'letoile-overview') enable('mercury');
+        if (scene === 'mercury' || scene === 'uranus' || scene === 'pluto' || scene === 'mars') {
+          enable(scene);
+          enable(getNextPlanet(scene));
+          enable(getPreviousPlanet(scene));
+        }
+        return changed ? next : prev;
+      });
+    };
+
     const emitEnv = (
       sceneId: EnvironmentSceneId,
       progress: number,
-      metrics = computeChapterStageMetrics(progress, reducedMotion)
+      metrics = computeChapterStageMetrics(progress, reducedMotion),
+      transitionMode?: PlanetaryTransitionMode
     ) => {
-      setEnvironmentState(sceneId, progress, metrics.sceneOpacity, metrics.backdropDim);
+      setEnvironmentState(
+        sceneId,
+        progress,
+        metrics.sceneOpacity,
+        metrics.backdropDim,
+        transitionMode
+      );
     };
 
     const computeOverviewMetrics = (progress: number) => {
@@ -85,22 +126,26 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
           scrub: true,
           onEnter: (self) => {
             if (planetJourneyRef.current.active) return;
-            emitEnv('letoile-overview', self.progress, computeOverviewMetrics(self.progress));
+            markAdjacentEager('letoile-overview');
+            emitEnv('letoile-overview', self.progress, computeOverviewMetrics(self.progress), 'overview');
           },
           onEnterBack: (self) => {
             if (planetJourneyRef.current.active) return;
-            emitEnv('letoile-overview', self.progress, computeOverviewMetrics(self.progress));
+            markAdjacentEager('letoile-overview');
+            emitEnv('letoile-overview', self.progress, computeOverviewMetrics(self.progress), 'overview');
           },
           onRefresh: (self) => {
             if (planetJourneyRef.current.active) return;
             if (self.isActive) {
-              emitEnv('letoile-overview', self.progress, computeOverviewMetrics(self.progress));
+              markAdjacentEager('letoile-overview');
+              emitEnv('letoile-overview', self.progress, computeOverviewMetrics(self.progress), 'overview');
             }
           },
           onUpdate: (self) => {
             if (planetJourneyRef.current.active) return;
             if (self.isActive) {
-              emitEnv('letoile-overview', self.progress, computeOverviewMetrics(self.progress));
+              markAdjacentEager('letoile-overview');
+              emitEnv('letoile-overview', self.progress, computeOverviewMetrics(self.progress), 'overview');
             }
           },
         });
@@ -157,12 +202,21 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
       chapterEls.forEach((chapterEl) => {
         const chapterId = chapterEl.dataset.planetChapter as EnvironmentSceneId;
         if (!chapterId) return;
+        const chapterPlanet = chapterId as PlanetKind;
+        const hasSeqEntry = Boolean(getPreviousPlanet(chapterPlanet));
+        const hasSeqExit = Boolean(getNextPlanet(chapterPlanet));
         const titleEl = chapterEl.querySelector<HTMLElement>('[data-chapter-title]');
 
         let lastTitleOp = '';
         const syncChapter = (progress: number) => {
-          const metrics = computeChapterStageMetrics(progress, reducedMotion);
-          emitEnv(chapterId, progress, metrics);
+          markAdjacentEager(chapterId);
+          const transitionMode: PlanetaryTransitionMode =
+            hasSeqEntry || progress >= 0.5 ? 'sequential' : 'overview';
+          const metrics = computeChapterStageMetrics(progress, reducedMotion, {
+            sequentialEntry: hasSeqEntry,
+            sequentialExit: hasSeqExit,
+          });
+          emitEnv(chapterId, progress, metrics, transitionMode);
           if (titleEl) {
             const nextOp = String(metrics.titleOpacity);
             if (lastTitleOp !== nextOp) {
@@ -335,9 +389,11 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
       journeyRafRef.current = 0;
     }
 
+    void preloadPlanetAssets(targetPlanet);
+
     if (reducedMotion) {
       el.scrollIntoView({ behavior: 'auto', block: 'start' });
-      setEnvironmentState(targetPlanet, 0.28, 0.85, 0.25);
+      setEnvironmentState(targetPlanet, 0.28, 0.85, 0.25, 'overview');
       return;
     }
 
@@ -352,7 +408,7 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
       phase: 'selection',
       portalProgress: 0,
     };
-    setEnvironmentState(targetPlanet, 0, 0.96, 0.12);
+    setEnvironmentState(targetPlanet, 0, 0.96, 0.12, 'overview');
 
     const stepFlight = (now: number) => {
       if (!planetJourneyRef.current.active) return;
@@ -370,7 +426,8 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
         targetPlanet,
         m.portalProgress,
         m.phase === 'arrival' ? 0.92 : 0.98,
-        m.phase === 'arrival' ? 0.2 : 0.1
+        m.phase === 'arrival' ? 0.2 : 0.1,
+        'overview'
       );
 
       // Silently align DOM position cleanly behind the atmospheric crossing veil (~t = 0.72)
@@ -564,6 +621,8 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
         {PORTFOLIO_ASSETS.letoile.chapters.map((chapter, idx) => {
           const chapterMeta = project.chapters?.[idx];
           const chapterId = (chapterMeta?.id || chapter.name.toLowerCase()) as EnvironmentSceneId;
+          const chapterPlanet = chapterId as PlanetKind;
+          const isEagerChapter = Boolean(eagerPlanets[chapterPlanet]);
           const accentHex = chapterMeta?.accentHex || '#F5F3EF';
           const isUranus = chapterId === 'uranus';
           const isPluto = chapterId === 'pluto';
@@ -624,16 +683,19 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                       <div className="lg:col-span-7" data-chapter-float>
                         <PortfolioImage
                           asset={chapter.plate}
+                          eager={isEagerChapter}
                           className="w-full h-auto object-contain"
                         />
                       </div>
                       <div className="lg:col-span-5 grid grid-cols-2 gap-6 items-end" data-chapter-float>
                         <PortfolioImage
                           asset={chapter.models[0]}
+                          eager={isEagerChapter}
                           className="w-full h-auto object-contain drop-shadow-[0_24px_50px_rgba(0,0,0,0.8)]"
                         />
                         <PortfolioImage
                           asset={chapter.models[1]}
+                          eager={isEagerChapter}
                           className="w-full h-auto object-contain translate-y-6 drop-shadow-[0_24px_50px_rgba(0,0,0,0.8)]"
                         />
                       </div>
@@ -643,6 +705,7 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                       <div className="col-span-2 md:col-span-4 flex items-center justify-center">
                         <PortfolioImage
                           asset={chapter.illustration}
+                          eager={isEagerChapter}
                           className="max-h-[480px] w-auto object-contain"
                         />
                       </div>
@@ -655,6 +718,7 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                         >
                           <PortfolioImage
                             asset={sw}
+                            eager={isEagerChapter}
                             className="w-full max-w-[240px] mx-auto h-auto object-contain"
                           />
                         </div>
@@ -668,6 +732,7 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                     <div className="mx-auto max-w-[1180px]" data-chapter-float>
                       <PortfolioImage
                         asset={chapter.plate}
+                        eager={isEagerChapter}
                         className="w-full h-auto object-contain"
                       />
                     </div>
@@ -680,6 +745,7 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                         >
                           <PortfolioImage
                             asset={m}
+                            eager={isEagerChapter}
                             className="w-full max-h-[560px] object-contain mx-auto drop-shadow-[0_24px_55px_rgba(0,0,0,0.75)]"
                           />
                         </div>
@@ -694,6 +760,7 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                         >
                           <PortfolioImage
                             asset={sw}
+                            eager={isEagerChapter}
                             className="w-full max-w-[240px] mx-auto h-auto object-contain"
                           />
                         </div>
@@ -701,6 +768,7 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                       <div className="col-span-2 md:col-span-4 flex justify-center">
                         <PortfolioImage
                           asset={chapter.illustration}
+                          eager={isEagerChapter}
                           className="max-h-[500px] w-auto object-contain"
                         />
                       </div>
@@ -714,12 +782,14 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                       <div className="lg:col-span-4 lg:order-2 flex justify-center" data-chapter-float>
                         <PortfolioImage
                           asset={chapter.illustration}
+                          eager={isEagerChapter}
                           className="max-h-[540px] w-auto object-contain"
                         />
                       </div>
                       <div className="lg:col-span-8 lg:order-1" data-chapter-float>
                         <PortfolioImage
                           asset={chapter.plate}
+                          eager={isEagerChapter}
                           className="w-full h-auto object-contain"
                         />
                       </div>
@@ -733,6 +803,7 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                         >
                           <PortfolioImage
                             asset={m}
+                            eager={isEagerChapter}
                             className="w-full max-h-[480px] object-contain mx-auto"
                           />
                         </div>
@@ -744,6 +815,7 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                         <PortfolioImage
                           key={sw.slot}
                           asset={sw}
+                          eager={isEagerChapter}
                           className="w-52 sm:w-64 h-auto object-contain"
                         />
                       ))}
@@ -757,12 +829,14 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                       <div className="lg:col-span-8" data-chapter-float>
                         <PortfolioImage
                           asset={chapter.plate}
+                          eager={isEagerChapter}
                           className="w-full h-auto object-contain"
                         />
                       </div>
                       <div className="lg:col-span-4 flex justify-center" data-chapter-float>
                         <PortfolioImage
                           asset={chapter.illustration}
+                          eager={isEagerChapter}
                           className="max-h-[520px] w-auto object-contain"
                         />
                       </div>
@@ -773,6 +847,7 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                         <PortfolioImage
                           key={m.slot}
                           asset={m}
+                          eager={isEagerChapter}
                           className={`w-full max-h-[530px] object-contain mx-auto ${
                             mIdx === 1 ? 'md:-translate-y-8' : ''
                           }`}
@@ -785,6 +860,7 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                         <PortfolioImage
                           key={sw.slot}
                           asset={sw}
+                          eager={isEagerChapter}
                           className="w-56 sm:w-64 h-auto object-contain mx-auto"
                         />
                       ))}

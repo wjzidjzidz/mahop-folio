@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import {
   computePlanetary2DTransitionState,
+  PLANET_SEQUENCE,
   PROJECT_ENVIRONMENTS,
   stepMobilePlanetaryScrubState,
   type DeviceTier,
@@ -8,9 +9,13 @@ import {
   type MobilePlanetaryScrubState,
   type PlanetKind,
 } from '../../utils/journeyLogic';
+import { isPlanetAssetsReady } from '../../utils/planetaryAssetLoader';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { useExhibitionStage } from '../../context/ExhibitionStageContext';
-import { Planetary2DWorlds } from './Planetary2DWorlds';
+import {
+  PLANET_2D_HALO_PALETTES,
+  Planetary2DSingleWorld,
+} from './Planetary2DWorlds';
 
 interface Planetary2DUniverseProps {
   sceneId: EnvironmentSceneId;
@@ -58,6 +63,15 @@ const PLANET_SLOTS: Planet2DSlotSpec[] = [
   },
 ];
 
+const PLANET_SLOT_BY_ID: Record<PlanetKind, Planet2DSlotSpec> = {
+  mercury: PLANET_SLOTS[0],
+  uranus: PLANET_SLOTS[1],
+  pluto: PLANET_SLOTS[2],
+  mars: PLANET_SLOTS[3],
+};
+
+const BAKED_SPHERE_CACHE: Partial<Record<PlanetKind, HTMLCanvasElement>> = {};
+
 function hash2(x: number, y: number, seed: number): number {
   const n = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453123;
   return n - Math.floor(n);
@@ -65,6 +79,7 @@ function hash2(x: number, y: number, seed: number): number {
 
 function bakePlanetSphereCanvas(id: PlanetKind, size = 256): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
+  if (BAKED_SPHERE_CACHE[id]) return BAKED_SPHERE_CACHE[id]!;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -267,13 +282,14 @@ function bakePlanetSphereCanvas(id: PlanetKind, size = 256): HTMLCanvasElement |
   ctx.stroke();
 
   ctx.restore();
+  BAKED_SPHERE_CACHE[id] = canvas;
   return canvas;
 }
 
 function Planet2DArtwork({ id }: { id: PlanetKind }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dest = canvasRef.current;
     if (!dest) return;
     const baked = bakePlanetSphereCanvas(id, 256);
@@ -363,7 +379,8 @@ function Planet2DArtwork({ id }: { id: PlanetKind }) {
  * Drives the entire scroll-linked planetary journey on phones & fallback tablets:
  * - Gateway Hero horizon rise -> 4-planet L'Étoile overview
  * - Chosen planet focus & expansion -> expanding geometric silhouette / iris portal
- * - Atmospheric portal veil -> full 2D animated planetary world -> clean photo priority
+ * - Persistent 4-world cross-dissolve stack executing smooth Orbital Atmosphere Cross-Dissolves
+ *   across Mercury <-> Uranus <-> Pluto <-> Mars with dual-palette atmospheric halo & zero flash.
  */
 export function Planetary2DUniverse({
   sceneId,
@@ -372,36 +389,57 @@ export function Planetary2DUniverse({
   deviceTier = 'phone',
 }: Planetary2DUniverseProps) {
   const reducedMotion = useReducedMotion();
-  const { planetJourneyRef } = useExhibitionStage();
+  const { planetJourneyRef, planetaryTransitionModeRef } = useExhibitionStage();
   const rootRef = useRef<HTMLDivElement>(null);
   const exteriorLayerRef = useRef<HTMLDivElement>(null);
+  const overviewInnerOrbitRef = useRef<SVGEllipseElement>(null);
   const portalRingRef = useRef<HTMLDivElement>(null);
   const interiorClipRef = useRef<HTMLDivElement>(null);
   const portalVeilRef = useRef<HTMLDivElement>(null);
+
+  const orbitalHaloOutRef = useRef<HTMLDivElement>(null);
+  const orbitalHaloInRef = useRef<HTMLDivElement>(null);
+  const orbitalHaloArcRef = useRef<SVGSVGElement>(null);
+  const orbitalHaloArcPathRef = useRef<SVGPathElement>(null);
+
   const planetRefs = useRef<Record<PlanetKind, HTMLDivElement | null>>({
     mercury: null,
     uranus: null,
     pluto: null,
     mars: null,
   });
+  const worldLayerRefs = useRef<Record<PlanetKind, HTMLDivElement | null>>({
+    mercury: null,
+    uranus: null,
+    pluto: null,
+    mars: null,
+  });
+
+  const mercuryActiveRef = useRef<boolean>(false);
+  const uranusActiveRef = useRef<boolean>(false);
+  const plutoActiveRef = useRef<boolean>(false);
+  const marsActiveRef = useRef<boolean>(false);
+  const worldActiveMap = useMemo(
+    () => ({
+      mercury: mercuryActiveRef,
+      uranus: uranusActiveRef,
+      pluto: plutoActiveRef,
+      mars: marsActiveRef,
+    }),
+    []
+  );
+
   const parallaxRef = useRef(0);
   const targetSceneRef = useRef<EnvironmentSceneId>(sceneId);
   targetSceneRef.current = sceneId;
+
+  const lastVeilPlanetRef = useRef<PlanetKind | null>(null);
+  const lastHaloPairRef = useRef<string>('');
 
   const scrubStateRef = useRef<MobilePlanetaryScrubState>({
     sceneId,
     progress: scrollProgressRef.current,
   });
-  const interiorVisibleRef = useRef<boolean>(false);
-  const [renderedSceneId, setRenderedSceneId] = useState<EnvironmentSceneId>(sceneId);
-
-  const activeChapterPlanet: PlanetKind | null =
-    renderedSceneId === 'mercury' ||
-    renderedSceneId === 'uranus' ||
-    renderedSceneId === 'pluto' ||
-    renderedSceneId === 'mars'
-      ? renderedSceneId
-      : null;
 
   const starPins = useMemo(
     () =>
@@ -414,8 +452,7 @@ export function Planetary2DUniverse({
     []
   );
 
-  // Auto-settling smooth scrubbing loop (phone uses frame-delta damping; tablet keeps native tracking).
-  // Runs only while target differs from rendered scrub or during direct flight, saving CPU when idle.
+  // Auto-settling smooth scrubbing & cross-dissolve loop (zero React state re-renders per chapter seam).
   const reducedMotionSceneKey = reducedMotion ? sceneId : null;
   useEffect(() => {
     if (!active) return;
@@ -431,6 +468,7 @@ export function Planetary2DUniverse({
       const targetScene = targetSceneRef.current;
       const targetProgress = scrollProgressRef.current;
       const isDirectFlight = planetJourneyRef.current.active;
+      const mode = isDirectFlight ? 'overview' : planetaryTransitionModeRef.current;
 
       const nextScrub =
         deviceTier === 'phone'
@@ -446,13 +484,35 @@ export function Planetary2DUniverse({
 
       scrubStateRef.current = nextScrub;
 
-      setRenderedSceneId((prev) => (prev === nextScrub.sceneId ? prev : nextScrub.sceneId));
-
-      const st = computePlanetary2DTransitionState(
+      let effectiveProgress = nextScrub.progress;
+      const rawSt = computePlanetary2DTransitionState(
         nextScrub.sceneId,
-        nextScrub.progress,
-        reducedMotion
+        effectiveProgress,
+        reducedMotion,
+        mode
       );
+
+      // Asset Readiness Gate: during forward sequential cross-dissolve, hold outgoing cleanly
+      // until the incoming planet's primary assets finish decoding (bounded by 650ms failsafe).
+      if (
+        !reducedMotion &&
+        mode === 'sequential' &&
+        rawSt.dissolve.active &&
+        rawSt.dissolve.incomingPlanet &&
+        !isPlanetAssetsReady(rawSt.dissolve.incomingPlanet)
+      ) {
+        if (nextScrub.sceneId === rawSt.dissolve.outgoingPlanet && effectiveProgress > 0.85) {
+          effectiveProgress = 0.85;
+        } else if (nextScrub.sceneId === rawSt.dissolve.incomingPlanet && effectiveProgress < 0.06) {
+          effectiveProgress = 0.02;
+        }
+      }
+
+      const st =
+        effectiveProgress === nextScrub.progress
+          ? rawSt
+          : computePlanetary2DTransitionState(nextScrub.sceneId, effectiveProgress, reducedMotion, mode);
+
       parallaxRef.current = st.worldParallaxProgress;
 
       if (rootRef.current) {
@@ -461,10 +521,13 @@ export function Planetary2DUniverse({
         if (root.style.getPropertyValue('--p2d-parallax') !== parallaxStr) {
           root.style.setProperty('--p2d-parallax', parallaxStr);
         }
+        if (root.getAttribute('data-planetary-scene') !== nextScrub.sceneId) {
+          root.setAttribute('data-planetary-scene', nextScrub.sceneId);
+        }
         if (root.getAttribute('data-scrub-scene') !== nextScrub.sceneId) {
           root.setAttribute('data-scrub-scene', nextScrub.sceneId);
         }
-        const progStr = nextScrub.progress.toFixed(4);
+        const progStr = effectiveProgress.toFixed(4);
         if (root.getAttribute('data-scrub-progress') !== progStr) {
           root.setAttribute('data-scrub-progress', progStr);
         }
@@ -476,10 +539,31 @@ export function Planetary2DUniverse({
         if (root.getAttribute('data-interior-opacity') !== intOpStr) {
           root.setAttribute('data-interior-opacity', intOpStr);
         }
+        const dissolveActiveStr = st.dissolve.active ? 'true' : 'false';
+        if (root.getAttribute('data-dissolve-active') !== dissolveActiveStr) {
+          root.setAttribute('data-dissolve-active', dissolveActiveStr);
+        }
+        const dissolveTStr = st.dissolve.dissolveT.toFixed(3);
+        if (root.getAttribute('data-dissolve-t') !== dissolveTStr) {
+          root.setAttribute('data-dissolve-t', dissolveTStr);
+        }
+        const pairStr =
+          st.dissolve.active && st.dissolve.outgoingPlanet && st.dissolve.incomingPlanet
+            ? `${st.dissolve.outgoingPlanet}-${st.dissolve.incomingPlanet}`
+            : 'none';
+        if (root.getAttribute('data-dissolve-pair') !== pairStr) {
+          root.setAttribute('data-dissolve-pair', pairStr);
+        }
+      }
+
+      const sceneAccent = PROJECT_ENVIRONMENTS[nextScrub.sceneId]?.accentHex || '#F5F3EF';
+      if (overviewInnerOrbitRef.current) {
+        overviewInnerOrbitRef.current.setAttribute('stroke', sceneAccent);
       }
 
       if (exteriorLayerRef.current) {
         exteriorLayerRef.current.style.opacity = String(st.exteriorOpacity);
+        exteriorLayerRef.current.style.visibility = st.exteriorOpacity > 0.01 ? 'visible' : 'hidden';
         exteriorLayerRef.current.style.transform = `translate3d(0, ${st.overviewLiftYPercent}%, 0) scale(${st.overviewScale})`;
       }
 
@@ -507,20 +591,130 @@ export function Planetary2DUniverse({
         portalRingRef.current.style.opacity = ringVisible
           ? String(Number((st.exteriorOpacity * 0.65).toFixed(3)))
           : '0';
+        portalRingRef.current.style.borderColor = sceneAccent;
+        portalRingRef.current.style.boxShadow = `0 0 38px ${sceneAccent}44, inset 0 0 24px ${sceneAccent}28`;
         portalRingRef.current.style.transform = `translate3d(-50%, -50%, 0) scale(${st.portalExpandScale.toFixed(
           3
         )})`;
       }
 
+      const interiorShown = st.interiorWorldOpacity > 0.015;
       if (interiorClipRef.current) {
         interiorClipRef.current.style.opacity = String(st.interiorWorldOpacity);
-        interiorClipRef.current.style.clipPath = st.focusPlanet
-          ? `circle(${st.portalIrisRadiusPercent.toFixed(1)}% at 50% 48%)`
-          : 'circle(0% at 50% 48%)';
+        interiorClipRef.current.style.visibility = interiorShown ? 'visible' : 'hidden';
+        const openFull = mode === 'sequential' && (st.dissolve.active || st.portalIrisRadiusPercent >= 144);
+        interiorClipRef.current.style.clipPath = openFull
+          ? 'none'
+          : st.focusPlanet
+            ? `circle(${st.portalIrisRadiusPercent.toFixed(1)}% at 50% 48%)`
+            : 'circle(0% at 50% 48%)';
       }
-      interiorVisibleRef.current = st.interiorWorldOpacity > 0.02;
+
+      // Drive all 4 persistent 2D world layers simultaneously for smooth Orbital Atmosphere Cross-Dissolve
+      let visChanged = false;
+      for (let i = 0; i < PLANET_SEQUENCE.length; i++) {
+        const p = PLANET_SEQUENCE[i];
+        const layerEl = worldLayerRefs.current[p];
+        let layerOp = 0;
+        let layerScale = 1;
+        let layerShiftY = 0;
+        let layerZ = 1;
+
+        if (interiorShown) {
+          if (st.dissolve.active && st.dissolve.outgoingPlanet && st.dissolve.incomingPlanet) {
+            if (p === st.dissolve.outgoingPlanet) {
+              layerOp = st.dissolve.outgoingOpacity;
+              layerScale = st.dissolve.outgoingScale;
+              layerShiftY = st.dissolve.outgoingShiftYPercent;
+              layerZ = 3;
+            } else if (p === st.dissolve.incomingPlanet) {
+              layerOp = st.dissolve.incomingOpacity;
+              layerScale = st.dissolve.incomingScale;
+              layerShiftY = st.dissolve.incomingShiftYPercent;
+              layerZ = 2;
+            }
+          } else if (p === st.focusPlanet) {
+            layerOp = 1;
+            layerScale = 1;
+            layerShiftY = 0;
+            layerZ = 2;
+          }
+        }
+
+        const isActive = layerOp > 0.015 && interiorShown;
+        if (worldActiveMap[p].current !== isActive) {
+          worldActiveMap[p].current = isActive;
+          visChanged = true;
+        }
+
+        if (layerEl) {
+          layerEl.style.opacity = layerOp.toFixed(4);
+          layerEl.style.visibility = isActive ? 'visible' : 'hidden';
+          layerEl.style.zIndex = String(layerZ);
+          layerEl.style.transform = `translate3d(0, ${layerShiftY.toFixed(2)}%, 0) scale(${layerScale.toFixed(4)})`;
+          const activeAttr = isActive ? 'true' : 'false';
+          if (layerEl.getAttribute('data-world-active') !== activeAttr) {
+            layerEl.setAttribute('data-world-active', activeAttr);
+          }
+        }
+      }
+
+      if (visChanged && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('mahop:p2d-worlds-visibility'));
+      }
+
+      // Dual-palette Orbital Atmosphere Halo bridging outgoing & incoming planets
+      if (
+        st.dissolve.active &&
+        st.dissolve.outgoingPlanet &&
+        st.dissolve.incomingPlanet &&
+        interiorShown &&
+        st.dissolve.haloOpacity > 0.005
+      ) {
+        const pairKey = `${st.dissolve.outgoingPlanet}-${st.dissolve.incomingPlanet}`;
+        const outPal = PLANET_2D_HALO_PALETTES[st.dissolve.outgoingPlanet];
+        const inPal = PLANET_2D_HALO_PALETTES[st.dissolve.incomingPlanet];
+
+        if (lastHaloPairRef.current !== pairKey) {
+          lastHaloPairRef.current = pairKey;
+          if (orbitalHaloOutRef.current) {
+            orbitalHaloOutRef.current.style.background = `radial-gradient(ellipse at 50% 42%, ${outPal.glowInner} 0%, ${outPal.glowOuter} 44%, rgba(0,0,0,0) 78%)`;
+          }
+          if (orbitalHaloInRef.current) {
+            orbitalHaloInRef.current.style.background = `radial-gradient(ellipse at 50% 56%, ${inPal.glowInner} 0%, ${inPal.glowOuter} 44%, rgba(0,0,0,0) 78%)`;
+          }
+        }
+
+        if (orbitalHaloOutRef.current) {
+          orbitalHaloOutRef.current.style.opacity = (
+            (1 - st.dissolve.haloColorMix) *
+            st.dissolve.haloOpacity
+          ).toFixed(4);
+        }
+        if (orbitalHaloInRef.current) {
+          orbitalHaloInRef.current.style.opacity = (
+            st.dissolve.haloColorMix *
+            st.dissolve.haloOpacity
+          ).toFixed(4);
+        }
+        if (orbitalHaloArcRef.current && orbitalHaloArcPathRef.current) {
+          orbitalHaloArcRef.current.style.opacity = (st.dissolve.haloOpacity * 0.72).toFixed(4);
+          orbitalHaloArcPathRef.current.setAttribute(
+            'stroke',
+            st.dissolve.haloColorMix >= 0.5 ? inPal.arcHex : outPal.arcHex
+          );
+        }
+      } else {
+        if (orbitalHaloOutRef.current) orbitalHaloOutRef.current.style.opacity = '0';
+        if (orbitalHaloInRef.current) orbitalHaloInRef.current.style.opacity = '0';
+        if (orbitalHaloArcRef.current) orbitalHaloArcRef.current.style.opacity = '0';
+      }
 
       if (portalVeilRef.current) {
+        if (st.focusPlanet && lastVeilPlanetRef.current !== st.focusPlanet) {
+          lastVeilPlanetRef.current = st.focusPlanet;
+          portalVeilRef.current.style.background = PLANET_SLOT_BY_ID[st.focusPlanet].veilTint;
+        }
         portalVeilRef.current.style.opacity = String(st.portalVeilOpacity);
       }
 
@@ -543,26 +737,35 @@ export function Planetary2DUniverse({
 
     applyFrame();
     window.addEventListener('mahop:env-progress', scheduleTick);
+    window.addEventListener('mahop:planet-ready', scheduleTick);
     window.addEventListener('scroll', scheduleTick, { passive: true });
     window.addEventListener('resize', scheduleTick, { passive: true });
 
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
       window.removeEventListener('mahop:env-progress', scheduleTick);
+      window.removeEventListener('mahop:planet-ready', scheduleTick);
       window.removeEventListener('scroll', scheduleTick);
       window.removeEventListener('resize', scheduleTick);
     };
-  }, [active, deviceTier, sceneId, scrollProgressRef, planetJourneyRef, reducedMotion, reducedMotionSceneKey]);
-
-  const activeSpec = PLANET_SLOTS.find((s) => s.id === activeChapterPlanet);
-  const accentHex = PROJECT_ENVIRONMENTS[renderedSceneId]?.accentHex || '#F5F3EF';
+  }, [
+    active,
+    deviceTier,
+    sceneId,
+    scrollProgressRef,
+    planetJourneyRef,
+    planetaryTransitionModeRef,
+    reducedMotion,
+    reducedMotionSceneKey,
+    worldActiveMap,
+  ]);
 
   return (
     <div
       ref={rootRef}
       aria-hidden="true"
       data-testid="planetary-2d-universe"
-      data-planetary-scene={renderedSceneId}
+      data-planetary-scene={sceneId}
       className="pointer-events-none absolute inset-0 overflow-hidden bg-black"
     >
       {/* Distant Cosmic Starfield & Subtle Orbital Constellation */}
@@ -591,7 +794,17 @@ export function Planetary2DUniverse({
           preserveAspectRatio="xMidYMid slice"
         >
           <ellipse cx="200" cy="340" rx="164" ry="225" fill="none" stroke="#F5F3EF" strokeWidth="0.6" strokeDasharray="3 9" />
-          <ellipse cx="200" cy="340" rx="112" ry="152" fill="none" stroke={accentHex} strokeOpacity="0.45" strokeWidth="0.6" />
+          <ellipse
+            ref={overviewInnerOrbitRef}
+            cx="200"
+            cy="340"
+            rx="112"
+            ry="152"
+            fill="none"
+            stroke="#F5F3EF"
+            strokeOpacity="0.45"
+            strokeWidth="0.6"
+          />
         </svg>
 
         {PLANET_SLOTS.map((slot) => (
@@ -618,28 +831,66 @@ export function Planetary2DUniverse({
         <div
           ref={portalRingRef}
           className="absolute left-1/2 top-[48%] w-36 h-36 rounded-full border will-change-transform"
-          style={{
-            opacity: 0,
-            borderColor: accentHex,
-            boxShadow: `0 0 38px ${accentHex}44, inset 0 0 24px ${accentHex}28`,
-          }}
+          style={{ opacity: 0 }}
         />
       </div>
 
-      {/* Layer B: Expanding Iris Reveal of the Dedicated 2D Planetary World */}
+      {/* Layer B: Persistent Multi-World Stage for Orbital Atmosphere Cross-Dissolve */}
       <div
         ref={interiorClipRef}
-        className="absolute inset-0 will-change-[clip-path,opacity]"
-        style={{ opacity: 0, clipPath: 'circle(0% at 50% 48%)' }}
+        className="absolute inset-0 bg-black overflow-hidden will-change-[clip-path,opacity]"
+        style={{ opacity: 0, visibility: 'hidden', clipPath: 'circle(0% at 50% 48%)' }}
       >
-        {activeChapterPlanet && (
-          <Planetary2DWorlds
-            activePlanet={activeChapterPlanet}
-            reducedMotion={reducedMotion}
-            parallaxRef={parallaxRef}
-            interiorVisibleRef={interiorVisibleRef}
+        {PLANET_SEQUENCE.map((planet) => (
+          <div
+            key={planet}
+            ref={(el) => {
+              worldLayerRefs.current[planet] = el;
+            }}
+            data-planet-world-layer={planet}
+            data-world-active="false"
+            className="absolute inset-[-4%] overflow-hidden will-change-[transform,opacity] pointer-events-none"
+            style={{ opacity: 0, visibility: 'hidden', zIndex: 1 }}
+          >
+            <Planetary2DSingleWorld
+              planet={planet}
+              reducedMotion={reducedMotion}
+              parallaxRef={parallaxRef}
+              activeRef={worldActiveMap[planet]}
+            />
+          </div>
+        ))}
+
+        {/* Dual-Palette Orbital Atmosphere Halo (radial tint blend + delicate orbital arc, zero CSS blur) */}
+        <div
+          ref={orbitalHaloOutRef}
+          data-testid="orbital-halo-outgoing"
+          className="absolute inset-0 z-10 pointer-events-none will-change-[opacity]"
+          style={{ opacity: 0 }}
+        />
+        <div
+          ref={orbitalHaloInRef}
+          data-testid="orbital-halo-incoming"
+          className="absolute inset-0 z-10 pointer-events-none will-change-[opacity]"
+          style={{ opacity: 0 }}
+        />
+        <svg
+          ref={orbitalHaloArcRef}
+          viewBox="0 0 600 1000"
+          preserveAspectRatio="xMidYMid slice"
+          className="absolute inset-0 z-10 w-full h-full pointer-events-none will-change-[opacity]"
+          style={{ opacity: 0 }}
+        >
+          <path
+            ref={orbitalHaloArcPathRef}
+            d="M-40,560 Q300,380 640,560"
+            fill="none"
+            stroke="#F5F3EF"
+            strokeOpacity="0.48"
+            strokeWidth="1.2"
+            strokeDasharray="6 10"
           />
-        )}
+        </svg>
       </div>
 
       {/* Layer C: Atmospheric Portal Crossing Bloom Veil */}
@@ -649,7 +900,6 @@ export function Planetary2DUniverse({
         style={{
           opacity: 0,
           background:
-            activeSpec?.veilTint ||
             'radial-gradient(circle, rgba(245,243,239,0.28) 0%, rgba(0,0,0,0) 75%)',
         }}
       />

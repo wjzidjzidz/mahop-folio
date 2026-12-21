@@ -8,12 +8,47 @@ interface Planetary2DWorldsProps {
   interiorVisibleRef?: React.MutableRefObject<boolean>;
 }
 
+export interface Planetary2DSingleWorldProps {
+  planet: PlanetKind;
+  reducedMotion: boolean;
+  parallaxRef: React.MutableRefObject<number>;
+  activeRef: React.MutableRefObject<boolean>;
+}
+
+export const PLANET_2D_HALO_PALETTES: Record<
+  PlanetKind,
+  { glowInner: string; glowOuter: string; arcHex: string }
+> = {
+  mercury: {
+    glowInner: 'rgba(229, 184, 139, 0.34)',
+    glowOuter: 'rgba(144, 133, 132, 0.16)',
+    arcHex: '#E5B88B',
+  },
+  uranus: {
+    glowInner: 'rgba(174, 213, 210, 0.36)',
+    glowOuter: 'rgba(19, 104, 150, 0.18)',
+    arcHex: '#AED5D2',
+  },
+  pluto: {
+    glowInner: 'rgba(182, 196, 210, 0.30)',
+    glowOuter: 'rgba(69, 70, 68, 0.18)',
+    arcHex: '#B6C4D2',
+  },
+  mars: {
+    glowInner: 'rgba(232, 127, 62, 0.38)',
+    glowOuter: 'rgba(107, 17, 17, 0.20)',
+    arcHex: '#E87F3E',
+  },
+};
+
 /**
  * Lightweight 2D Canvas atmospheric drift layer adapted uniquely per planet:
  * - Mercury: rising incandescent mineral embers & thermal motes
  * - Uranus: suspended translucent cyan ice prisms gliding horizontally
  * - Pluto: sparse, slow cryogenic frost grains conveying vast stillness
  * - Mars: sweeping diagonal iron-oxide dust current & warm ochre motes
+ * Automatically suspends its rAF loop whenever activeRef.current === false and wakes
+ * instantaneously on 'mahop:p2d-worlds-visibility'.
  */
 function PlanetAtmosphereParticles({
   planet,
@@ -101,10 +136,8 @@ function PlanetAtmosphereParticles({
 
     const draw = (now: number) => {
       rafId = 0;
-      if (interiorVisibleRef && !interiorVisibleRef.current) {
-        if (!reducedMotion && !docHidden) {
-          rafId = window.requestAnimationFrame(draw);
-        }
+      const isVisible = interiorVisibleRef ? interiorVisibleRef.current : true;
+      if (!isVisible || docHidden) {
         return;
       }
       const elapsed = reducedMotion ? 0 : (now - start) / 1000;
@@ -173,16 +206,17 @@ function PlanetAtmosphereParticles({
       }
       ctx.globalAlpha = 1;
 
-      if (!reducedMotion && !docHidden) {
+      if (!reducedMotion && !docHidden && (interiorVisibleRef ? interiorVisibleRef.current : true)) {
         rafId = window.requestAnimationFrame(draw);
       }
     };
 
     const syncVis = () => {
       docHidden = document.visibilityState === 'hidden';
+      const isVisible = interiorVisibleRef ? interiorVisibleRef.current : true;
       if (reducedMotion) {
-        draw(performance.now());
-      } else if (!docHidden) {
+        if (isVisible) draw(performance.now());
+      } else if (!docHidden && isVisible) {
         if (!rafId) rafId = window.requestAnimationFrame(draw);
       } else if (rafId) {
         window.cancelAnimationFrame(rafId);
@@ -191,12 +225,14 @@ function PlanetAtmosphereParticles({
     };
 
     document.addEventListener('visibilitychange', syncVis);
+    window.addEventListener('mahop:p2d-worlds-visibility', syncVis);
     syncVis();
 
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
       document.removeEventListener('visibilitychange', syncVis);
+      window.removeEventListener('mahop:p2d-worlds-visibility', syncVis);
     };
   }, [planet, reducedMotion, parallaxRef, interiorVisibleRef]);
 
@@ -468,11 +504,11 @@ function Pluto2DWorld({ reducedMotion }: { reducedMotion: boolean }) {
         </svg>
       </div>
 
-      {/* Tombaugh pale nitrogen-frost basin glow */}
+      {/* Tombaugh pale nitrogen-frost basin glow (radial gradient, zero CSS blur filter) */}
       <div
-        className="absolute bottom-[20%] left-[8%] w-[78vw] max-w-[420px] h-36 rounded-full opacity-55 blur-2xl"
+        className="absolute bottom-[20%] left-[8%] w-[78vw] max-w-[420px] h-36 rounded-full opacity-65"
         style={{
-          background: 'radial-gradient(ellipse, rgba(186, 206, 228, 0.34) 0%, rgba(0, 0, 0, 0) 72%)',
+          background: 'radial-gradient(ellipse, rgba(186, 206, 228, 0.34) 0%, rgba(186, 206, 228, 0.1) 42%, rgba(0, 0, 0, 0) 74%)',
         }}
       />
 
@@ -605,6 +641,32 @@ function Mars2DWorld({ reducedMotion }: { reducedMotion: boolean }) {
           <path d="M244,872 L272,906 L316,920" stroke="#FFB26E" strokeOpacity="0.72" strokeWidth="1.3" />
         </g>
       </svg>
+    </div>
+  );
+}
+
+/**
+ * Persistent single-planet 2D world layer used inside the cross-dissolve stack so
+ * planets remain mounted without unmounting/remounting flashes during scroll transitions.
+ */
+export function Planetary2DSingleWorld({
+  planet,
+  reducedMotion,
+  parallaxRef,
+  activeRef,
+}: Planetary2DSingleWorldProps) {
+  return (
+    <div className="absolute inset-0 overflow-hidden pointer-events-none">
+      {planet === 'mercury' && <Mercury2DWorld reducedMotion={reducedMotion} />}
+      {planet === 'uranus' && <Uranus2DWorld reducedMotion={reducedMotion} />}
+      {planet === 'pluto' && <Pluto2DWorld reducedMotion={reducedMotion} />}
+      {planet === 'mars' && <Mars2DWorld reducedMotion={reducedMotion} />}
+      <PlanetAtmosphereParticles
+        planet={planet}
+        reducedMotion={reducedMotion}
+        parallaxRef={parallaxRef}
+        interiorVisibleRef={activeRef}
+      />
     </div>
   );
 }

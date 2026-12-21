@@ -11,6 +11,7 @@ import {
   computeHeroStarDetachState,
   computeIntroTimelineMetrics,
   computeMaterialSampleState,
+  computeOrbitalCrossDissolveState,
   computePlanetary2DTransitionState,
   computePlanetJourneyState,
   computePlanetWorldPosition,
@@ -525,6 +526,88 @@ test('evaluateWebGLFramePacing requires sustained slow pacing before scaling dow
   assert.equal(softwareBypass.nextTier, 'full');
   assert.equal(softwareBypass.changed, false);
 });
+
+test('computeOrbitalCrossDissolveState & computeChapterStageMetrics guarantee C0 seam continuity and overlap across Mercury <-> Uranus <-> Pluto <-> Mars', () => {
+  const pairs: Array<[PlanetKind, PlanetKind]> = [
+    ['mercury', 'uranus'],
+    ['uranus', 'pluto'],
+    ['pluto', 'mars'],
+  ];
+
+  for (const [outgoing, incoming] of pairs) {
+    const outEnd = computeOrbitalCrossDissolveState(outgoing, 1.0, 'sequential', false);
+    const inStart = computeOrbitalCrossDissolveState(incoming, 0.0, 'sequential', false);
+
+    assert.equal(outEnd.active, true);
+    assert.equal(inStart.active, true);
+    assert.equal(outEnd.outgoingPlanet, outgoing);
+    assert.equal(outEnd.incomingPlanet, incoming);
+    assert.deepEqual(outEnd, inStart);
+
+    // Mid-dissolve must genuinely overlap both planets simultaneously with dual-palette halo
+    const mid = computeOrbitalCrossDissolveState(incoming, 0.14, 'sequential', false);
+    assert.equal(mid.active, true);
+    assert.ok(mid.outgoingOpacity > 0.3 && mid.incomingOpacity > 0.3, `Expected coexistence for ${outgoing}->${incoming}`);
+    assert.ok(mid.outgoingScale < 1 && mid.incomingScale > 1);
+    assert.ok(mid.haloOpacity > 0.25);
+
+    // Chapter stage metrics must match seamlessly across outgoing(1.0) === incoming(0.0)
+    const chOutEnd = computeChapterStageMetrics(1.0, false, {
+      sequentialEntry: outgoing !== 'mercury',
+      sequentialExit: true,
+    });
+    const chInStart = computeChapterStageMetrics(0.0, false, {
+      sequentialEntry: true,
+      sequentialExit: incoming !== 'mars',
+    });
+    assert.equal(chOutEnd.sceneOpacity, chInStart.sceneOpacity);
+    assert.equal(chOutEnd.backdropDim, chInStart.backdropDim);
+
+    // Settled incoming world clears dissolve cleanly
+    const settled = computeOrbitalCrossDissolveState(incoming, 0.65, 'sequential', false);
+    assert.equal(settled.active, false);
+    assert.equal(settled.outgoingOpacity, 0);
+    assert.equal(settled.incomingOpacity, 1);
+    assert.equal(settled.haloOpacity, 0);
+  }
+});
+
+test('sequential mode keeps 2D & 3D transitions inside planetary cosmos without overview snap-backs and reverses identically', () => {
+  // 2D sequential transition from Uranus -> Pluto never drops exteriorOpacity back above 0 or re-closes iris
+  const p2dSeamOut = computePlanetary2DTransitionState('uranus', 0.94, false, 'sequential');
+  const p2dSeamIn = computePlanetary2DTransitionState('pluto', 0.12, false, 'sequential');
+  assert.equal(p2dSeamOut.exteriorOpacity, 0);
+  assert.equal(p2dSeamIn.exteriorOpacity, 0);
+  assert.equal(p2dSeamOut.interiorWorldOpacity, 1);
+  assert.equal(p2dSeamIn.interiorWorldOpacity, 1);
+  assert.equal(p2dSeamIn.portalIrisRadiusPercent, 145);
+  assert.equal(p2dSeamIn.dissolve.active, true);
+  assert.equal(p2dSeamIn.dissolve.outgoingPlanet, 'uranus');
+  assert.equal(p2dSeamIn.dissolve.incomingPlanet, 'pluto');
+
+  // 3D sequential transition keeps camera at habitat y = -24 across Pluto -> Mars seam
+  const cam3dOut = computeSolarSystemState('pluto', 0.95, false, 1.6, 'sequential');
+  const cam3dIn = computeSolarSystemState('mars', 0.10, false, 1.6, 'sequential');
+  assert.equal(cam3dOut.cameraPosition[1], -24);
+  assert.equal(cam3dIn.cameraPosition[1], -24);
+  assert.equal(cam3dOut.exteriorOpacity, 0);
+  assert.equal(cam3dIn.exteriorOpacity, 0);
+  assert.equal(cam3dOut.interiorWorldOpacity, 1);
+  assert.equal(cam3dIn.interiorWorldOpacity, 1);
+  assert.equal(cam3dIn.dissolve.active, true);
+
+  // Deterministic reverse: same chapter & progress produces bit-identical state
+  assert.deepEqual(
+    computeSolarSystemState('mars', 0.10, false, 1.6, 'sequential'),
+    cam3dIn
+  );
+
+  // Overview click-flight from overview -> Pluto remains intact
+  const clickFlight = computeSolarSystemState('pluto', 0.20, false, 1.6, 'overview');
+  assert.ok(clickFlight.cameraPosition[1] > -5);
+  assert.equal(clickFlight.exteriorOpacity, 1);
+});
+
 
 
 

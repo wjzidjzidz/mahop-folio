@@ -160,6 +160,12 @@
 .animate-mars-dust {
   animation: marsDustCurrent 13s ease-in-out infinite;
 }
+[data-world-active="false"] .animate-planetary-drift-slow,
+[data-world-active="false"] .animate-mercury-shimmer,
+[data-world-active="false"] .animate-uranus-aurora,
+[data-world-active="false"] .animate-mars-dust {
+  animation-play-state: paused !important;
+}
 
 /* Editorial underline & world-accent starlight hover transition */
 .editorial-link {

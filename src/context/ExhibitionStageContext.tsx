@@ -4,6 +4,7 @@ import {
   PROJECT_ENVIRONMENTS,
   type EnvironmentSceneId,
   type IntroTimelineMetrics,
+  type PlanetaryTransitionMode,
   type PlanetJourneyState,
   type PlanetKind,
 } from '../utils/journeyLogic';
@@ -43,6 +44,7 @@ interface ExhibitionStageContextValue {
   introStateRef: React.MutableRefObject<IntroSyncState>;
   introStarGuideRef: React.MutableRefObject<IntroStarGuideState>;
   planetJourneyRef: React.MutableRefObject<PlanetJourneySyncState>;
+  planetaryTransitionModeRef: React.MutableRefObject<PlanetaryTransitionMode>;
   cancelPlanetJourneyRef: React.MutableRefObject<(() => void) | null>;
   introActive: boolean;
   setIntroActive: (active: boolean) => void;
@@ -52,7 +54,8 @@ interface ExhibitionStageContextValue {
     nextScene: EnvironmentSceneId,
     progress?: number,
     opacity?: number,
-    dim?: number
+    dim?: number,
+    transitionMode?: PlanetaryTransitionMode
   ) => void;
 }
 
@@ -105,6 +108,7 @@ const ExhibitionStageContext = createContext<ExhibitionStageContextValue>({
   introStateRef: { current: { ...DEFAULT_INTRO_SYNC } },
   introStarGuideRef: { current: { ...DEFAULT_INTRO_STAR_GUIDE } },
   planetJourneyRef: { current: { ...DEFAULT_PLANET_JOURNEY } },
+  planetaryTransitionModeRef: { current: 'overview' },
   cancelPlanetJourneyRef: { current: null },
   introActive: false,
   setIntroActive: () => {},
@@ -154,6 +158,8 @@ export function ExhibitionStageProvider({
     ...DEFAULT_PLANET_JOURNEY,
   });
 
+  const planetaryTransitionModeRef = useRef<PlanetaryTransitionMode>('overview');
+
   const cancelPlanetJourneyRef = useRef<(() => void) | null>(null);
 
   const subscribeStageVisuals = useCallback((listener: StageVisualsListener) => {
@@ -190,6 +196,7 @@ export function ExhibitionStageProvider({
   useEffect(() => {
     cancelPlanetJourneyRef.current?.();
     planetJourneyRef.current = { ...DEFAULT_PLANET_JOURNEY };
+    planetaryTransitionModeRef.current = 'overview';
 
     const nextScene = defaultSceneForPath(currentPath);
     lastEmittedSceneRef.current = nextScene;
@@ -214,11 +221,20 @@ export function ExhibitionStageProvider({
       nextScene: EnvironmentSceneId,
       progress = 0,
       opacity?: number,
-      dim?: number
+      dim?: number,
+      transitionMode?: PlanetaryTransitionMode
     ) => {
       const prevProgress = scrollProgressRef.current;
       const progressChanged = Math.abs(progress - prevProgress) > 0.0005;
       scrollProgressRef.current = progress;
+
+      const resolvedMode: PlanetaryTransitionMode =
+        transitionMode ??
+        (nextScene === 'uranus' || nextScene === 'pluto' || nextScene === 'mars'
+          ? planetaryTransitionModeRef.current
+          : 'overview');
+      const modeChanged = planetaryTransitionModeRef.current !== resolvedMode;
+      planetaryTransitionModeRef.current = resolvedMode;
 
       let visualsChanged = false;
       if (typeof opacity === 'number' && Math.abs(opacity - sceneOpacityRef.current) > 0.0005) {
@@ -246,7 +262,7 @@ export function ExhibitionStageProvider({
         }
       }
 
-      if ((sceneChanged || progressChanged || visualsChanged) && typeof window !== 'undefined') {
+      if ((sceneChanged || progressChanged || visualsChanged || modeChanged) && typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('mahop:env-progress'));
       }
     },
@@ -263,6 +279,7 @@ export function ExhibitionStageProvider({
       introStateRef,
       introStarGuideRef,
       planetJourneyRef,
+      planetaryTransitionModeRef,
       cancelPlanetJourneyRef,
       introActive,
       setIntroActive,

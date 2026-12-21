@@ -302,16 +302,24 @@ export interface ChapterStageMetrics {
   chapterPhase: 'entering' | 'foreground' | 'settled';
 }
 
+export interface ChapterStageOptions {
+  sequentialEntry?: boolean;
+  sequentialExit?: boolean;
+}
+
 /**
  * Reversible prominence curve for project environments across deliberate pinned portals:
  * - Entry & Portal (0..0.58): 3D planetary approach, atmospheric veil & chapter world dominate at full clarity (1.0, dim 0).
  * - Foreground travel (0.58..0.88): background recedes smoothly to subtle atmosphere (0.22)
  *   so oversized fashion photography & cutouts take clear visual priority.
+ * - Optional sequentialEntry / sequentialExit flags create C0 continuity across adjacent
+ *   planetary chapter boundaries during Orbital Atmosphere Cross-Dissolves.
  * - Upward scroll reverses the curve identically.
  */
 export function computeChapterStageMetrics(
   progress: number,
-  reducedMotion: boolean
+  reducedMotion: boolean,
+  options?: ChapterStageOptions
 ): ChapterStageMetrics {
   if (reducedMotion) {
     return {
@@ -324,6 +332,17 @@ export function computeChapterStageMetrics(
 
   const p = clamp01(progress);
 
+  if (options?.sequentialEntry && p < 0.24) {
+    const entryT = smoothStep(0.0, 0.24, p);
+    const titleT = smoothStep(0.0, 0.1, p);
+    return {
+      sceneOpacity: Number(lerp(0.90, 1.0, entryT).toFixed(4)),
+      backdropDim: Number(lerp(0.10, 0.0, entryT).toFixed(4)),
+      titleOpacity: Number((0.92 + 0.08 * titleT).toFixed(4)),
+      chapterPhase: 'entering',
+    };
+  }
+
   if (p < 0.58) {
     // Establish the planet chapter title FIRST at high legibility before portal immersion peaks
     const titleT = smoothStep(0.0, 0.1, p);
@@ -332,6 +351,20 @@ export function computeChapterStageMetrics(
       backdropDim: 0,
       titleOpacity: Number((0.9 + 0.1 * titleT).toFixed(4)),
       chapterPhase: 'entering',
+    };
+  }
+
+  if (options?.sequentialExit && p >= 0.84) {
+    const recedeAt84 = smoothStep(0.58, 0.88, 0.84);
+    const baseSceneAt84 = 1.0 - 0.78 * recedeAt84;
+    const baseDimAt84 = 0.14 + 0.54 * recedeAt84;
+    const baseTitleAt84 = 1.0 - 0.32 * smoothStep(0.72, 0.88, 0.84);
+    const exitT = smoothStep(0.84, 1.0, p);
+    return {
+      sceneOpacity: Number(lerp(baseSceneAt84, 0.90, exitT).toFixed(4)),
+      backdropDim: Number(lerp(baseDimAt84, 0.10, exitT).toFixed(4)),
+      titleOpacity: Number(lerp(baseTitleAt84, 0.34, exitT).toFixed(4)),
+      chapterPhase: 'settled',
     };
   }
 
@@ -516,6 +549,123 @@ export function computePlanetWorldPosition(
   ];
 }
 
+export const PLANET_SEQUENCE: readonly PlanetKind[] = ['mercury', 'uranus', 'pluto', 'mars'];
+
+export type PlanetaryTransitionMode = 'overview' | 'sequential';
+
+export function getPreviousPlanet(planet: PlanetKind): PlanetKind | null {
+  const idx = PLANET_SEQUENCE.indexOf(planet);
+  return idx > 0 ? PLANET_SEQUENCE[idx - 1] : null;
+}
+
+export function getNextPlanet(planet: PlanetKind): PlanetKind | null {
+  const idx = PLANET_SEQUENCE.indexOf(planet);
+  return idx >= 0 && idx < PLANET_SEQUENCE.length - 1 ? PLANET_SEQUENCE[idx + 1] : null;
+}
+
+export interface OrbitalCrossDissolveState {
+  active: boolean;
+  outgoingPlanet: PlanetKind | null;
+  incomingPlanet: PlanetKind | null;
+  dissolveT: number;
+  outgoingOpacity: number;
+  incomingOpacity: number;
+  outgoingScale: number;
+  incomingScale: number;
+  outgoingShiftYPercent: number;
+  incomingShiftYPercent: number;
+  haloOpacity: number;
+  haloColorMix: number;
+}
+
+function evalOrbitalDissolveCurves(
+  outgoingPlanet: PlanetKind,
+  incomingPlanet: PlanetKind,
+  dissolveT: number
+): OrbitalCrossDissolveState {
+  const t = clamp01(dissolveT);
+  // Outgoing sits in front (zIndex/depthWrite=false) fading 1 -> 0 while Incoming (underneath)
+  // brightens early (0 -> 1 by t=0.14) so Porter-Duff compositing maintains rich constant luminance
+  // with zero dark midpoint dip.
+  const outgoingOpacity = Number((1 - smoothStep(0.05, 0.90, t)).toFixed(4));
+  const incomingOpacity = Number(smoothStep(0.0, 0.14, t).toFixed(4));
+  const outgoingScale = Number(lerp(1.0, 0.945, smoothStep(0.0, 0.90, t)).toFixed(4));
+  const incomingScale = Number(lerp(1.045, 1.0, smoothStep(0.0, 0.92, t)).toFixed(4));
+  const outgoingShiftYPercent = Number(lerp(0.0, -3.2, smoothStep(0.0, 0.90, t)).toFixed(2));
+  const incomingShiftYPercent = Number(lerp(3.0, 0.0, smoothStep(0.0, 0.92, t)).toFixed(2));
+  const haloOpacity = Number((Math.sin(clamp01(t / 0.96) * Math.PI) * 0.52).toFixed(4));
+  const haloColorMix = Number(smoothStep(0.14, 0.82, t).toFixed(4));
+
+  return {
+    active: t > 0.0005 && t < 0.9995,
+    outgoingPlanet,
+    incomingPlanet,
+    dissolveT: Number(t.toFixed(4)),
+    outgoingOpacity,
+    incomingOpacity,
+    outgoingScale,
+    incomingScale,
+    outgoingShiftYPercent,
+    incomingShiftYPercent,
+    haloOpacity,
+    haloColorMix,
+  };
+}
+
+/**
+ * Pure, deterministic Orbital Atmosphere Cross-Dissolve solver across sequential planetary chapters
+ * (Mercury <-> Uranus <-> Pluto <-> Mars).
+ * Guarantees C0 continuity across chapter boundaries: outgoing(p = 1.0) === incoming(p = 0.0).
+ */
+export function computeOrbitalCrossDissolveState(
+  sceneId: EnvironmentSceneId,
+  chapterProgress: number,
+  transitionMode: PlanetaryTransitionMode,
+  reducedMotion: boolean
+): OrbitalCrossDissolveState {
+  const activePlanet: PlanetKind | null =
+    sceneId === 'mercury' || sceneId === 'uranus' || sceneId === 'pluto' || sceneId === 'mars'
+      ? sceneId
+      : null;
+
+  const idleResult: OrbitalCrossDissolveState = {
+    active: false,
+    outgoingPlanet: null,
+    incomingPlanet: activePlanet,
+    dissolveT: 1,
+    outgoingOpacity: 0,
+    incomingOpacity: activePlanet ? 1 : 0,
+    outgoingScale: 1,
+    incomingScale: 1,
+    outgoingShiftYPercent: 0,
+    incomingShiftYPercent: 0,
+    haloOpacity: 0,
+    haloColorMix: 1,
+  };
+
+  if (!activePlanet || reducedMotion || transitionMode !== 'sequential') {
+    return idleResult;
+  }
+
+  const p = clamp01(chapterProgress);
+  const nextPlanet = getNextPlanet(activePlanet);
+  const prevPlanet = getPreviousPlanet(activePlanet);
+
+  // Tail of outgoing planet (0.84..1.00 -> dissolveT 0.00..0.24)
+  if (p >= 0.84 && nextPlanet) {
+    const u = smoothStep(0.84, 1.0, p);
+    return evalOrbitalDissolveCurves(activePlanet, nextPlanet, u * 0.24);
+  }
+
+  // Head of incoming planet (0.00..0.46 -> dissolveT 0.24..1.00)
+  if (p < 0.46 && prevPlanet) {
+    const v = smoothStep(0.0, 0.46, p);
+    return evalOrbitalDissolveCurves(prevPlanet, activePlanet, 0.24 + v * 0.76);
+  }
+
+  return idleResult;
+}
+
 export interface SolarSystemCameraState {
   cameraPosition: [number, number, number];
   lookAt: [number, number, number];
@@ -529,25 +679,26 @@ export interface SolarSystemCameraState {
   exteriorOpacity: number;
   interiorWorldOpacity: number;
   recedeFactor: number;
+  dissolve: OrbitalCrossDissolveState;
 }
 
 /**
  * Unified 4-Planet Solar System + Immersive Planetary Portal State for L'ÉTOILE MAHO.
  * - 'letoile-overview': all 4 planets orbit in separated quadrants (Mars & Uranus clearly separated).
- * - 'mercury' | 'uranus' | 'pluto' | 'mars':
- *   1. p 0.00..0.30: Camera focuses & glides deliberately toward the planet's outer rim.
- *   2. p 0.24..0.43: Camera pierces its atmospheric portal veil while exterior shells fade
- *      and the chapter's immersive 3D planetary habitat opens cleanly inside the pinned stage.
- *   3. p 0.43..1.00: Camera drifts serenely over the planet's dedicated terrain/sky while scrolling
- *      photography unfolds cleanly in foreground. Scrolling upward reverses identically.
+ * - 'overview' mode on planet chapters (Overview -> Mercury or I-IV click flights):
+ *   approaches sphere -> pierces atmospheric portal veil -> opens habitat world.
+ * - 'sequential' mode across planetary chapters (Mercury <-> Uranus <-> Pluto <-> Mars):
+ *   stays inside habitat cosmos and executes a smooth Orbital Atmosphere Cross-Dissolve.
  */
 export function computeSolarSystemState(
   sceneId: EnvironmentSceneId,
   chapterProgress: number,
   reducedMotion: boolean,
-  aspectRatio = 1.6
+  aspectRatio = 1.6,
+  transitionMode: PlanetaryTransitionMode = 'overview'
 ): SolarSystemCameraState {
   const p = clamp01(chapterProgress);
+  const dissolve = computeOrbitalCrossDissolveState(sceneId, p, transitionMode, reducedMotion);
   const portraitPush = aspectRatio < 0.9 ? (0.9 - aspectRatio) * 10.6 : 0;
   const overviewFov =
     aspectRatio < 0.85
@@ -589,6 +740,7 @@ export function computeSolarSystemState(
       exteriorOpacity: 1,
       interiorWorldOpacity: 0,
       recedeFactor: 0,
+      dissolve,
     };
   }
 
@@ -611,14 +763,97 @@ export function computeSolarSystemState(
       exteriorOpacity: 1,
       interiorWorldOpacity: 0,
       recedeFactor: 0,
+      dissolve,
     };
   }
 
   const targetSpec = SOLAR_PLANET_SPECS[sceneId];
+  const recedeFactor = reducedMotion ? 0.25 : smoothStep(0.58, 0.94, p);
+
+  const planetScales: Record<PlanetKind, number> = {
+    mercury:
+      sceneId === 'mercury'
+        ? Number(lerp(SOLAR_PLANET_SPECS.mercury.baseScale, SOLAR_PLANET_SPECS.mercury.activeScaleBoost, 1).toFixed(3))
+        : Number((SOLAR_PLANET_SPECS.mercury.baseScale * 0.85).toFixed(3)),
+    uranus:
+      sceneId === 'uranus'
+        ? Number(lerp(SOLAR_PLANET_SPECS.uranus.baseScale, SOLAR_PLANET_SPECS.uranus.activeScaleBoost, 1).toFixed(3))
+        : Number((SOLAR_PLANET_SPECS.uranus.baseScale * 0.85).toFixed(3)),
+    pluto:
+      sceneId === 'pluto'
+        ? Number(lerp(SOLAR_PLANET_SPECS.pluto.baseScale, SOLAR_PLANET_SPECS.pluto.activeScaleBoost, 1).toFixed(3))
+        : Number((SOLAR_PLANET_SPECS.pluto.baseScale * 0.85).toFixed(3)),
+    mars:
+      sceneId === 'mars'
+        ? Number(lerp(SOLAR_PLANET_SPECS.mars.baseScale, SOLAR_PLANET_SPECS.mars.activeScaleBoost, 1).toFixed(3))
+        : Number((SOLAR_PLANET_SPECS.mars.baseScale * 0.85).toFixed(3)),
+  };
+
+  // Sequential Inter-Planetary Orbital Atmosphere Cross-Dissolve (never jumps back out to 4-planet overview)
+  if (
+    !reducedMotion &&
+    transitionMode === 'sequential' &&
+    (dissolve.active || getPreviousPlanet(sceneId) !== null)
+  ) {
+    if (dissolve.active && dissolve.outgoingPlanet && dissolve.incomingPlanet) {
+      const t = dissolve.dissolveT;
+      const outLookX =
+        dissolve.outgoingPlanet === 'mercury' ? -0.3 : dissolve.outgoingPlanet === 'mars' ? 0.35 : 0;
+      const inLookX =
+        dissolve.incomingPlanet === 'mercury' ? -0.3 : dissolve.incomingPlanet === 'mars' ? 0.35 : 0;
+      const outLookY = dissolve.outgoingPlanet === 'uranus' ? -23.92 : -23.74;
+      const inLookY = dissolve.incomingPlanet === 'uranus' ? -23.92 : -23.74;
+      const outOriginZ = 7.6 - smoothStep(0.43, 1.0, 0.84) * 2.2;
+      const inOriginZ = 7.6 - smoothStep(0.43, 1.0, 0.46) * 2.2;
+      const camZ = lerp(outOriginZ, inOriginZ, t) + Math.sin(t * Math.PI) * 0.52;
+      const camX = Math.sin(t * Math.PI) * (inLookX - outLookX) * 0.35;
+
+      return {
+        cameraPosition: [Number(camX.toFixed(3)), -24.0, Number(camZ.toFixed(3))],
+        lookAt: [
+          Number(lerp(outLookX, inLookX, t).toFixed(3)),
+          Number(lerp(outLookY, inLookY, t).toFixed(3)),
+          -4.5,
+        ],
+        fov: Number((47 + Math.sin(t * Math.PI) * 2.2).toFixed(2)),
+        focusPlanet: sceneId,
+        planetScales,
+        planetSpreadX,
+        portalApproach: 1,
+        portalEntry: 1,
+        portalVeilOpacity: Number((dissolve.haloOpacity * 0.72).toFixed(4)),
+        exteriorOpacity: 0,
+        interiorWorldOpacity: 1,
+        recedeFactor: Number(recedeFactor.toFixed(4)),
+        dissolve,
+      };
+    }
+
+    const habitatTravel = smoothStep(0.43, 1.0, p);
+    return {
+      cameraPosition: [0, -24.0, Number((7.6 - habitatTravel * 2.2).toFixed(3))],
+      lookAt: [
+        sceneId === 'mercury' ? -0.3 : sceneId === 'mars' ? 0.35 : 0,
+        sceneId === 'uranus' ? -23.92 : -23.74,
+        -4.5,
+      ],
+      fov: 47,
+      focusPlanet: sceneId,
+      planetScales,
+      planetSpreadX,
+      portalApproach: 1,
+      portalEntry: 1,
+      portalVeilOpacity: 0,
+      exteriorOpacity: 0,
+      interiorWorldOpacity: 1,
+      recedeFactor: Number(recedeFactor.toFixed(4)),
+      dissolve,
+    };
+  }
+
   // Title establishes first (0.00..0.12) before portal approach accelerates
   const portalApproach = reducedMotion ? 1 : smoothStep(0.11, 0.34, p);
   const portalEntry = reducedMotion ? 1 : smoothStep(0.28, 0.48, p);
-  const recedeFactor = reducedMotion ? 0.25 : smoothStep(0.58, 0.94, p);
 
   // Bell-curve atmospheric mist crossing as the camera pierces the planet's outer rim
   const veilPeak = Math.sin(clamp01((portalEntry - 0.04) / 0.92) * Math.PI);
@@ -683,24 +918,22 @@ export function computeSolarSystemState(
     fov = Number(lerp(52, 47, settleT).toFixed(2));
   }
 
-  const planetScales: Record<PlanetKind, number> = {
-    mercury:
-      sceneId === 'mercury'
-        ? Number(lerp(SOLAR_PLANET_SPECS.mercury.baseScale, SOLAR_PLANET_SPECS.mercury.activeScaleBoost, portalApproach).toFixed(3))
-        : Number((SOLAR_PLANET_SPECS.mercury.baseScale * 0.85).toFixed(3)),
-    uranus:
-      sceneId === 'uranus'
-        ? Number(lerp(SOLAR_PLANET_SPECS.uranus.baseScale, SOLAR_PLANET_SPECS.uranus.activeScaleBoost, portalApproach).toFixed(3))
-        : Number((SOLAR_PLANET_SPECS.uranus.baseScale * 0.85).toFixed(3)),
-    pluto:
-      sceneId === 'pluto'
-        ? Number(lerp(SOLAR_PLANET_SPECS.pluto.baseScale, SOLAR_PLANET_SPECS.pluto.activeScaleBoost, portalApproach).toFixed(3))
-        : Number((SOLAR_PLANET_SPECS.pluto.baseScale * 0.85).toFixed(3)),
-    mars:
-      sceneId === 'mars'
-        ? Number(lerp(SOLAR_PLANET_SPECS.mars.baseScale, SOLAR_PLANET_SPECS.mars.activeScaleBoost, portalApproach).toFixed(3))
-        : Number((SOLAR_PLANET_SPECS.mars.baseScale * 0.85).toFixed(3)),
-  };
+  planetScales.mercury =
+    sceneId === 'mercury'
+      ? Number(lerp(SOLAR_PLANET_SPECS.mercury.baseScale, SOLAR_PLANET_SPECS.mercury.activeScaleBoost, portalApproach).toFixed(3))
+      : Number((SOLAR_PLANET_SPECS.mercury.baseScale * 0.85).toFixed(3));
+  planetScales.uranus =
+    sceneId === 'uranus'
+      ? Number(lerp(SOLAR_PLANET_SPECS.uranus.baseScale, SOLAR_PLANET_SPECS.uranus.activeScaleBoost, portalApproach).toFixed(3))
+      : Number((SOLAR_PLANET_SPECS.uranus.baseScale * 0.85).toFixed(3));
+  planetScales.pluto =
+    sceneId === 'pluto'
+      ? Number(lerp(SOLAR_PLANET_SPECS.pluto.baseScale, SOLAR_PLANET_SPECS.pluto.activeScaleBoost, portalApproach).toFixed(3))
+      : Number((SOLAR_PLANET_SPECS.pluto.baseScale * 0.85).toFixed(3));
+  planetScales.mars =
+    sceneId === 'mars'
+      ? Number(lerp(SOLAR_PLANET_SPECS.mars.baseScale, SOLAR_PLANET_SPECS.mars.activeScaleBoost, portalApproach).toFixed(3))
+      : Number((SOLAR_PLANET_SPECS.mars.baseScale * 0.85).toFixed(3));
 
   return {
     cameraPosition,
@@ -715,6 +948,7 @@ export function computeSolarSystemState(
     exteriorOpacity: reducedMotion ? 0 : exteriorOpacity,
     interiorWorldOpacity: reducedMotion ? 1 : interiorWorldOpacity,
     recedeFactor: Number(recedeFactor.toFixed(4)),
+    dissolve,
   };
 }
 
@@ -1145,18 +1379,21 @@ export interface Planetary2DTransitionState {
   interiorWorldOpacity: number;
   worldParallaxProgress: number;
   recedeFactor: number;
+  dissolve: OrbitalCrossDissolveState;
 }
 
 /**
  * Pure, scroll-reversible 2D planetary approach, silhouette/iris expansion,
- * atmospheric portal veil, and bespoke world reveal curve for phones & fallback tablets.
+ * Orbital Atmosphere Cross-Dissolve across adjacent worlds, and bespoke 2D world reveal.
  */
 export function computePlanetary2DTransitionState(
   sceneId: EnvironmentSceneId,
   chapterProgress: number,
-  reducedMotion: boolean
+  reducedMotion: boolean,
+  transitionMode: PlanetaryTransitionMode = 'overview'
 ): Planetary2DTransitionState {
   const p = clamp01(chapterProgress);
+  const dissolve = computeOrbitalCrossDissolveState(sceneId, p, transitionMode, reducedMotion);
   const neutralScales: Record<PlanetKind, number> = {
     mercury: 1,
     uranus: 1,
@@ -1186,6 +1423,7 @@ export function computePlanetary2DTransitionState(
       interiorWorldOpacity: 0,
       worldParallaxProgress: 0,
       recedeFactor: 0,
+      dissolve,
     };
   }
 
@@ -1209,6 +1447,7 @@ export function computePlanetary2DTransitionState(
       interiorWorldOpacity: 0,
       worldParallaxProgress: 0,
       recedeFactor: 0,
+      dissolve,
     };
   }
 
@@ -1237,6 +1476,39 @@ export function computePlanetary2DTransitionState(
       interiorWorldOpacity: 1,
       worldParallaxProgress: 0.25,
       recedeFactor: 0.25,
+      dissolve,
+    };
+  }
+
+  // Sequential Inter-Planetary Orbital Atmosphere Cross-Dissolve (no overview snap, no hard circular wipe)
+  if (transitionMode === 'sequential' && (dissolve.active || getPreviousPlanet(sceneId) !== null)) {
+    const worldParallaxProgress = Number(clamp01((p - 0.22) / 0.78).toFixed(4));
+    const recedeFactor = Number(smoothStep(0.58, 0.94, p).toFixed(4));
+    return {
+      focusPlanet: sceneId,
+      overviewLiftYPercent: 0,
+      overviewScale: 1,
+      planetFocusScale: {
+        mercury: sceneId === 'mercury' ? 1.85 : 0.72,
+        uranus: sceneId === 'uranus' ? 1.85 : 0.72,
+        pluto: sceneId === 'pluto' ? 1.85 : 0.72,
+        mars: sceneId === 'mars' ? 1.85 : 0.72,
+      },
+      planetFadeOpacity: {
+        mercury: sceneId === 'mercury' ? 1 : 0,
+        uranus: sceneId === 'uranus' ? 1 : 0,
+        pluto: sceneId === 'pluto' ? 1 : 0,
+        mars: sceneId === 'mars' ? 1 : 0,
+      },
+      planetShiftToCenter: 1,
+      portalExpandScale: 5.4,
+      portalIrisRadiusPercent: 145,
+      portalVeilOpacity: 0,
+      exteriorOpacity: 0,
+      interiorWorldOpacity: 1,
+      worldParallaxProgress,
+      recedeFactor,
+      dissolve,
     };
   }
 
@@ -1279,6 +1551,7 @@ export function computePlanetary2DTransitionState(
     interiorWorldOpacity,
     worldParallaxProgress,
     recedeFactor,
+    dissolve,
   };
 }
 
