@@ -6,6 +6,8 @@ import { PORTFOLIO_ASSETS } from '../../data/portfolioAssets';
 import { PROJECTS } from '../../data/content';
 import { useExhibitionStage } from '../../context/ExhibitionStageContext';
 import { AuroraPunkBackdrop } from '../environments/AuroraPunkBackdrop';
+import { classifyDeviceTier } from '../../utils/journeyLogic';
+import { readBrowserDeviceInputs } from '../three/webglProbe';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -19,6 +21,17 @@ export function AuroraSection({ showHeader = true }: AuroraSectionProps) {
   const reducedMotion = useReducedMotion();
   const { setEnvironmentState } = useExhibitionStage();
   const project = PROJECTS.aurora;
+  const [isDesktop] = useState<boolean>(() => {
+    const inputs = readBrowserDeviceInputs();
+    return (
+      classifyDeviceTier(
+        inputs.viewportWidth,
+        inputs.isCoarsePointer,
+        inputs.maxTouchPoints,
+        inputs.viewportHeight
+      ) === 'desktop'
+    );
+  });
 
   const [auroraProgress, setAuroraProgress] = useState(0);
 
@@ -34,8 +47,8 @@ export function AuroraSection({ showHeader = true }: AuroraSectionProps) {
       };
       ScrollTrigger.create({
         trigger: section,
-        start: 'top 62%',
-        end: 'bottom 38%',
+        start: isDesktop ? 'top 45%' : 'top 62%',
+        end: isDesktop ? 'bottom 45%' : 'bottom 38%',
         scrub: true,
         onEnter: (self) => {
           if (self.isActive) setEnvironmentState('aurora-punk', 0.05, 0, 0);
@@ -107,7 +120,7 @@ export function AuroraSection({ showHeader = true }: AuroraSectionProps) {
     }, sectionRef);
 
     return () => ctx.revert();
-  }, [reducedMotion, setEnvironmentState]);
+  }, [isDesktop, reducedMotion, setEnvironmentState]);
 
   return (
     <section
@@ -154,6 +167,9 @@ export function AuroraSection({ showHeader = true }: AuroraSectionProps) {
               <div className="torn-paper-edge overflow-hidden">
                 <PortfolioImage
                   asset={PORTFOLIO_ASSETS.aurora.intro.plate}
+                  eager={isDesktop}
+                  decoding={isDesktop ? 'sync' : 'async'}
+                  reserveAspectRatio={isDesktop}
                   className="w-full h-auto object-contain"
                 />
               </div>
@@ -162,10 +178,16 @@ export function AuroraSection({ showHeader = true }: AuroraSectionProps) {
             <div className="lg:col-span-4 grid grid-cols-2 lg:grid-cols-1 gap-6 items-end" data-aurora-wheatpaste>
               <PortfolioImage
                 asset={PORTFOLIO_ASSETS.aurora.intro.fullCutout}
+                eager={isDesktop}
+                decoding={isDesktop ? 'sync' : 'async'}
+                reserveAspectRatio={isDesktop}
                 className="w-full max-h-[540px] object-contain drop-shadow-[0_24px_55px_rgba(0,0,0,0.9)]"
               />
               <PortfolioImage
                 asset={PORTFOLIO_ASSETS.aurora.intro.halfCutout}
+                eager={isDesktop}
+                decoding={isDesktop ? 'sync' : 'async'}
+                reserveAspectRatio={isDesktop}
                 className="w-full max-h-[400px] object-contain drop-shadow-[0_24px_55px_rgba(0,0,0,0.9)]"
               />
             </div>
@@ -174,10 +196,16 @@ export function AuroraSection({ showHeader = true }: AuroraSectionProps) {
           <div className="mt-14 sm:mt-20 flex flex-wrap items-end justify-center gap-12 sm:gap-24" data-aurora-wheatpaste>
             <PortfolioImage
               asset={PORTFOLIO_ASSETS.aurora.intro.illustrations[0]}
+              eager={isDesktop}
+              decoding={isDesktop ? 'sync' : 'async'}
+              reserveAspectRatio={isDesktop}
               className="w-44 sm:w-56 h-auto object-contain"
             />
             <PortfolioImage
               asset={PORTFOLIO_ASSETS.aurora.intro.illustrations[1]}
+              eager={isDesktop}
+              decoding={isDesktop ? 'sync' : 'async'}
+              reserveAspectRatio={isDesktop}
               className="w-40 sm:w-52 h-auto object-contain translate-y-4"
             />
           </div>
@@ -211,6 +239,9 @@ export function AuroraSection({ showHeader = true }: AuroraSectionProps) {
             <div className="lg:col-span-6" data-aurora-portrait-lead>
               <PortfolioImage
                 asset={PORTFOLIO_ASSETS.aurora.photographs[0]}
+                eager={isDesktop}
+                decoding={isDesktop ? 'sync' : 'async'}
+                reserveAspectRatio={isDesktop}
                 className="w-full h-auto object-cover"
               />
             </div>
@@ -218,14 +249,23 @@ export function AuroraSection({ showHeader = true }: AuroraSectionProps) {
             <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-6 sm:gap-8 lg:pt-16">
               <PortfolioImage
                 asset={PORTFOLIO_ASSETS.aurora.photographs[1]}
+                eager={isDesktop}
+                decoding={isDesktop ? 'sync' : 'async'}
+                reserveAspectRatio={isDesktop}
                 className="w-full h-auto object-cover sm:col-span-2"
               />
               <PortfolioImage
                 asset={PORTFOLIO_ASSETS.aurora.photographs[2]}
+                eager={isDesktop}
+                decoding={isDesktop ? 'sync' : 'async'}
+                reserveAspectRatio={isDesktop}
                 className="w-full h-auto object-cover"
               />
               <PortfolioImage
                 asset={PORTFOLIO_ASSETS.aurora.photographs[3]}
+                eager={isDesktop}
+                decoding={isDesktop ? 'sync' : 'async'}
+                reserveAspectRatio={isDesktop}
                 className="w-full h-auto object-cover sm:translate-y-8"
               />
             </div>

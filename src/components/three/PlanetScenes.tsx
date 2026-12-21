@@ -441,7 +441,7 @@ export function PlanetScenes({
   isLowPower,
 }: PlanetScenesProps) {
   const { gl, camera, scene, size } = useThree();
-  const { planetJourneyRef, planetaryTransitionModeRef } = useExhibitionStage();
+  const { activeSceneRef, planetJourneyRef, planetaryTransitionModeRef } = useExhibitionStage();
 
   const exteriorGroupRef = useRef<THREE.Group>(null);
   const mercuryGroupRef = useRef<THREE.Group>(null);
@@ -647,7 +647,11 @@ export function PlanetScenes({
   }, []);
 
   useEffect(() => {
+    const prevBg = scene.background;
+    const bgColor = new THREE.Color('#000000');
+    scene.background = bgColor;
     return () => {
+      scene.background = prevBg;
       mercuryTex.dispose();
       uranusTex.dispose();
       plutoTex.dispose();
@@ -678,6 +682,7 @@ export function PlanetScenes({
       mesaGeom.dispose();
     };
   }, [
+    scene,
     mercuryTex,
     uranusTex,
     plutoTex,
@@ -856,8 +861,9 @@ export function PlanetScenes({
     elapsedRef.current += dt;
     const t = elapsedRef.current;
     const journey = planetJourneyRef.current;
+    const liveSceneId = activeSceneRef.current || sceneId;
     const activeSceneId =
-      journey.active && journey.targetPlanet ? journey.targetPlanet : sceneId;
+      journey.active && journey.targetPlanet ? journey.targetPlanet : liveSceneId;
     const rawProgress =
       journey.active && journey.targetPlanet
         ? journey.portalProgress
@@ -943,6 +949,16 @@ export function PlanetScenes({
       activePlanet && solarState.interiorWorldOpacity > 0.35 ? 34 : 30,
       damp
     );
+
+    if (scene.background instanceof THREE.Color) {
+      if (activePlanet && solarState.interiorWorldOpacity > 0.015 && !isDissolving) {
+        _colorA.set('#000000');
+        _colorB.set(PLANET_SKY_COLORS[activePlanet]);
+        scene.background.copy(_colorA).lerp(_colorB, solarState.interiorWorldOpacity);
+      } else if (!isDissolving) {
+        scene.background.set('#000000');
+      }
+    }
 
     if (exteriorGroupRef.current) {
       exteriorGroupRef.current.visible = solarState.exteriorOpacity > 0.015;
@@ -1182,6 +1198,9 @@ export function PlanetScenes({
       }
 
       configureHabitatEnvironment(outPlanet, 1);
+      if (scene.background instanceof THREE.Color) {
+        scene.background.set(PLANET_SKY_COLORS[outPlanet]);
+      }
       const prevRT = gl.getRenderTarget();
       gl.getClearColor(_savedClearColor);
       const prevClearAlpha = gl.getClearAlpha();
@@ -1208,6 +1227,9 @@ export function PlanetScenes({
         inGrp.scale.setScalar(1.025 - 0.025 * dissolveT);
       }
       configureHabitatEnvironment(inPlanet, 1);
+      if (scene.background instanceof THREE.Color) {
+        scene.background.set(PLANET_SKY_COLORS[inPlanet]);
+      }
 
       const sDissolve = dissolveT * dissolveT * (3 - 2 * dissolveT);
       const outGainBlend = Math.min(1, Math.max(0, dissolveT / 0.24));

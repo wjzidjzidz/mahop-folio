@@ -7,6 +7,8 @@ import { PROJECTS } from '../../data/content';
 import { useExhibitionStage } from '../../context/ExhibitionStageContext';
 import { WhiteCollageBackdrop } from '../environments/WhiteCollageBackdrop';
 import { BotanicalGroundBackdrop } from '../environments/BotanicalGroundBackdrop';
+import { classifyDeviceTier } from '../../utils/journeyLogic';
+import { readBrowserDeviceInputs } from '../three/webglProbe';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -22,6 +24,17 @@ export function MahStarPSection({ showHeader = true }: MahStarPSectionProps) {
   const reducedMotion = useReducedMotion();
   const { setEnvironmentState } = useExhibitionStage();
   const project = PROJECTS.mahp;
+  const [isDesktop] = useState<boolean>(() => {
+    const inputs = readBrowserDeviceInputs();
+    return (
+      classifyDeviceTier(
+        inputs.viewportWidth,
+        inputs.isCoarsePointer,
+        inputs.maxTouchPoints,
+        inputs.viewportHeight
+      ) === 'desktop'
+    );
+  });
 
   const [whiteProgress, setWhiteProgress] = useState(0);
   const [natureProgress, setNatureProgress] = useState(0);
@@ -39,8 +52,8 @@ export function MahStarPSection({ showHeader = true }: MahStarPSectionProps) {
       };
       ScrollTrigger.create({
         trigger: actOne,
-        start: 'top 62%',
-        end: 'bottom 38%',
+        start: isDesktop ? 'top 45%' : 'top 62%',
+        end: isDesktop ? 'bottom 45%' : 'bottom 38%',
         scrub: true,
         onEnter: (self) => {
           if (self.isActive) setEnvironmentState('white-collage', 0.05, 0, 0);
@@ -104,8 +117,8 @@ export function MahStarPSection({ showHeader = true }: MahStarPSectionProps) {
 
       ScrollTrigger.create({
         trigger: actTwo,
-        start: 'top 72%',
-        end: 'bottom 28%',
+        start: isDesktop ? 'top 45%' : 'top 72%',
+        end: isDesktop ? 'bottom 45%' : 'bottom 28%',
         scrub: true,
         onEnter: (self) => {
           if (self.isActive) emitNature(0.05);
@@ -162,7 +175,7 @@ export function MahStarPSection({ showHeader = true }: MahStarPSectionProps) {
     }, sectionRef);
 
     return () => ctx.revert();
-  }, [reducedMotion, setEnvironmentState]);
+  }, [isDesktop, reducedMotion, setEnvironmentState]);
 
   return (
     <section
@@ -208,6 +221,9 @@ export function MahStarPSection({ showHeader = true }: MahStarPSectionProps) {
             <div data-mahp-white-plate="first" className="mx-auto max-w-[1340px]">
               <PortfolioImage
                 asset={PORTFOLIO_ASSETS.mahp.interlude[0]}
+                eager={isDesktop}
+                decoding={isDesktop ? 'sync' : 'async'}
+                reserveAspectRatio={isDesktop}
                 className="block w-full h-auto"
               />
             </div>
@@ -215,6 +231,9 @@ export function MahStarPSection({ showHeader = true }: MahStarPSectionProps) {
             <div data-mahp-white-plate="second" className="mx-auto max-w-[1340px]">
               <PortfolioImage
                 asset={PORTFOLIO_ASSETS.mahp.interlude[1]}
+                eager={isDesktop}
+                decoding={isDesktop ? 'sync' : 'async'}
+                reserveAspectRatio={isDesktop}
                 className="block w-full h-auto"
               />
             </div>
@@ -251,6 +270,9 @@ export function MahStarPSection({ showHeader = true }: MahStarPSectionProps) {
 
               <PortfolioImage
                 asset={PORTFOLIO_ASSETS.mahp.logo}
+                eager={isDesktop}
+                decoding={isDesktop ? 'sync' : 'async'}
+                reserveAspectRatio={isDesktop}
                 className="w-28 sm:w-36 h-auto object-contain opacity-90"
               />
             </div>
@@ -261,6 +283,9 @@ export function MahStarPSection({ showHeader = true }: MahStarPSectionProps) {
             <div data-mahp-photo="hero" className="w-full max-w-[1320px]">
               <PortfolioImage
                 asset={PORTFOLIO_ASSETS.mahp.hero}
+                eager={isDesktop}
+                decoding={isDesktop ? 'sync' : 'async'}
+                reserveAspectRatio={isDesktop}
                 className="block w-full h-auto object-cover"
               />
               <p className="mt-4 font-serif italic text-sm sm:text-base text-[#C4DEC6]/90">
@@ -271,6 +296,9 @@ export function MahStarPSection({ showHeader = true }: MahStarPSectionProps) {
             <div data-mahp-photo="seated" className="w-full sm:w-[78%] max-w-[960px] ml-auto">
               <PortfolioImage
                 asset={PORTFOLIO_ASSETS.mahp.seated}
+                eager={isDesktop}
+                decoding={isDesktop ? 'sync' : 'async'}
+                reserveAspectRatio={isDesktop}
                 className="block w-full h-auto object-cover"
               />
             </div>

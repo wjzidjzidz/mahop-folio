@@ -16,6 +16,8 @@ interface PortfolioImageProps
   eager?: boolean;
   priority?: boolean;
   sizes?: string;
+  decoding?: 'async' | 'sync' | 'auto';
+  reserveAspectRatio?: boolean;
 }
 
 export function PortfolioImage({
@@ -23,6 +25,9 @@ export function PortfolioImage({
   eager = false,
   priority = false,
   sizes,
+  decoding = 'async',
+  reserveAspectRatio = false,
+  style,
   ...props
 }: PortfolioImageProps) {
   const variants = OPTIMIZED_ASSET_VARIANTS[asset.src];
@@ -43,6 +48,10 @@ export function PortfolioImage({
       : variants.webp
     : undefined;
 
+  const resolvedStyle = reserveAspectRatio
+    ? { aspectRatio: `${asset.width} / ${asset.height}`, ...style }
+    : style;
+
   return (
     <picture className="contents">
       {avifSrcSet && (
@@ -58,9 +67,10 @@ export function PortfolioImage({
         width={asset.width}
         height={asset.height}
         sizes={effectiveSizes}
+        style={resolvedStyle}
         loading={eager || priority ? 'eager' : 'lazy'}
         fetchPriority={priority ? 'high' : undefined}
-        decoding="async"
+        decoding={decoding}
         draggable={false}
       />
     </picture>

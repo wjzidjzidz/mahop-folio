@@ -37,6 +37,7 @@ export type StageVisualsListener = (opacity: number, dim: number) => void;
 
 interface ExhibitionStageContextValue {
   sceneId: EnvironmentSceneId;
+  activeSceneRef: React.MutableRefObject<EnvironmentSceneId>;
   scrollProgressRef: React.MutableRefObject<number>;
   sceneOpacityRef: React.MutableRefObject<number>;
   backdropDimRef: React.MutableRefObject<number>;
@@ -101,6 +102,7 @@ const DEFAULT_PLANET_JOURNEY: PlanetJourneySyncState = {
 
 const ExhibitionStageContext = createContext<ExhibitionStageContextValue>({
   sceneId: 'gateway',
+  activeSceneRef: { current: 'gateway' },
   scrollProgressRef: { current: 0 },
   sceneOpacityRef: { current: 1 },
   backdropDimRef: { current: 0 },
@@ -272,6 +274,7 @@ export function ExhibitionStageProvider({
   const value = useMemo(
     () => ({
       sceneId,
+      activeSceneRef: lastEmittedSceneRef,
       scrollProgressRef,
       sceneOpacityRef,
       backdropDimRef,

@@ -7,6 +7,7 @@ import { MaterialModal } from '../MaterialModal';
 import { AboutSection } from './AboutSection';
 import { useExhibitionStage } from '../../context/ExhibitionStageContext';
 import {
+  classifyDeviceTier,
   computeAboutRevealState,
   computeMaterialSampleState,
   computePuzzleTileMaskState,
@@ -15,6 +16,7 @@ import {
 } from '../../utils/journeyLogic';
 import { generateJigsawLayout } from '../../utils/puzzleGeometry';
 import { PORTFOLIO_ASSETS } from '../../data/portfolioAssets';
+import { readBrowserDeviceInputs } from '../three/webglProbe';
 import { useIsCompactViewport, useReducedMotion } from '../../hooks/useReducedMotion';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -50,6 +52,17 @@ export function MaterialTableSection({
   const reducedMotion = useReducedMotion();
   const isCompact = useIsCompactViewport();
   const { setEnvironmentState } = useExhibitionStage();
+  const [isDesktop] = useState<boolean>(() => {
+    const inputs = readBrowserDeviceInputs();
+    return (
+      classifyDeviceTier(
+        inputs.viewportWidth,
+        inputs.isCoarsePointer,
+        inputs.maxTouchPoints,
+        inputs.viewportHeight
+      ) === 'desktop'
+    );
+  });
 
   // Keep true 24-piece interlocking jigsaw chamber active across mobile, tablet, and desktop
   const useUnifiedScrollChamber = continuousAboutTransition && !reducedMotion;
@@ -151,7 +164,7 @@ export function MaterialTableSection({
       // even after a fast jump or scrollbar drag past MAH★P and Aurora.
       ScrollTrigger.create({
         trigger: stageEl,
-        start: 'top 78%',
+        start: isDesktop ? 'top 45%' : 'top 78%',
         end: 'bottom top',
         onEnter: () => setEnvironmentState('ambient-archive', 0, 0, 0),
         onEnterBack: () => setEnvironmentState('ambient-archive', 0, 0, 0),
@@ -190,7 +203,7 @@ export function MaterialTableSection({
     ensurePausedIfBelow();
 
     return () => ctx.revert();
-  }, [useUnifiedScrollChamber, jigsawLayout, mappedSwatches.length, setEnvironmentState]);
+  }, [isDesktop, useUnifiedScrollChamber, jigsawLayout, mappedSwatches.length, setEnvironmentState]);
 
   const handleOpenSwatch = (swatch: MaterialSwatch, target: HTMLElement) => {
     triggerElRef.current = target;
@@ -265,6 +278,8 @@ export function MaterialTableSection({
               >
                 <PortfolioImage
                   asset={swatch.image}
+                  eager={isDesktop}
+                  decoding={isDesktop ? 'sync' : 'async'}
                   className="max-h-full max-w-full w-auto h-auto object-contain transition-transform duration-300 group-hover:scale-[1.06]"
                 />
               </div>

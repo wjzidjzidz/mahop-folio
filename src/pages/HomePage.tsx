@@ -8,9 +8,11 @@ import { AuroraSection } from '../components/sections/AuroraSection';
 import { MaterialTableSection } from '../components/sections/MaterialTableSection';
 import { useExhibitionStage } from '../context/ExhibitionStageContext';
 import {
+  classifyDeviceTier,
   computeHeroHorizonRevealMetrics,
   computeHeroStarDetachState,
 } from '../utils/journeyLogic';
+import { readBrowserDeviceInputs } from '../components/three/webglProbe';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -39,11 +41,28 @@ export function HomePage() {
     const root = pageRef.current;
     if (!root) return;
 
+    const sortIfDesktop = () => {
+      const inputs = readBrowserDeviceInputs();
+      if (
+        classifyDeviceTier(
+          inputs.viewportWidth,
+          inputs.isCoarsePointer,
+          inputs.maxTouchPoints,
+          inputs.viewportHeight
+        ) === 'desktop'
+      ) {
+        ScrollTrigger.sort();
+      }
+    };
+
+    sortIfDesktop();
+
     let timer: number | undefined;
     let lastObservedHeight = Math.round(root.getBoundingClientRect().height);
     const scheduleRefresh = () => {
       if (timer) window.clearTimeout(timer);
       timer = window.setTimeout(() => {
+        sortIfDesktop();
         ScrollTrigger.refresh();
         ScrollTrigger.update();
       }, 140);

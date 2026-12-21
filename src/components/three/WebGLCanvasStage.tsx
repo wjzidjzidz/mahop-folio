@@ -38,10 +38,12 @@ function RoomEnvironmentRig() {
  * Strictly active on capable GPU hardware in full quality tier; cleanly disabled in conservative or static modes.
  */
 function PostProcessingRig({
+  supported,
   enabled,
   sceneId,
   dprCap,
 }: {
+  supported: boolean;
   enabled: boolean;
   sceneId: EnvironmentSceneId;
   dprCap: number;
@@ -51,7 +53,7 @@ function PostProcessingRig({
   const bloomRef = useRef<UnrealBloomPass | null>(null);
 
   const composerBundle = useMemo(() => {
-    if (!enabled) return null;
+    if (!supported) return null;
     const rt = new THREE.WebGLRenderTarget(
       Math.max(1, size.width),
       Math.max(1, size.height),
@@ -75,7 +77,7 @@ function PostProcessingRig({
     composer.addPass(outputPass);
     return { composer, bloomPass, rt };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, gl, scene, camera]);
+  }, [supported, gl, scene, camera]);
 
   useEffect(() => {
     if (!composerBundle) {
@@ -112,7 +114,7 @@ function PostProcessingRig({
     if (enabled && composerRef.current) {
       composerRef.current.render();
     }
-  }, enabled ? 1 : 0);
+  }, supported ? 1 : 0);
 
   return null;
 }
@@ -282,6 +284,7 @@ export interface WebGLCanvasStageProps {
   qualityTier: WebGLQualityTier;
   onQualityChange: (nextTier: WebGLQualityTier) => void;
   onContextLostChange: (lost: boolean) => void;
+  onCanvasReady?: () => void;
 }
 
 export default function WebGLCanvasStage({
@@ -297,6 +300,7 @@ export default function WebGLCanvasStage({
   qualityTier,
   onQualityChange,
   onContextLostChange,
+  onCanvasReady,
 }: WebGLCanvasStageProps) {
   const effectiveLowPower = isLowPower || qualityTier === 'conservative';
   const activeRendering = showHost && isWebGLWorld && !menuOpen && !documentHidden;
@@ -309,12 +313,12 @@ export default function WebGLCanvasStage({
       : 'always';
 
   const dprCap = effectiveLowPower ? 1 : 1.5;
-  const enablePostProcessing =
-    activeRendering &&
+  const postProcessingSupported =
     !effectiveLowPower &&
     !isSoftwareGl &&
     !reducedMotion &&
     qualityTier === 'full';
+  const enablePostProcessing = activeRendering && postProcessingSupported;
 
   return (
     <Canvas
@@ -336,12 +340,14 @@ export default function WebGLCanvasStage({
       }}
       onCreated={({ gl }) => {
         gl.outputColorSpace = THREE.SRGBColorSpace;
+        onCanvasReady?.();
         gl.domElement.addEventListener('webglcontextlost', (e) => {
           e.preventDefault();
           onContextLostChange(true);
         });
         gl.domElement.addEventListener('webglcontextrestored', () => {
           onContextLostChange(false);
+          onCanvasReady?.();
         });
       }}
     >
@@ -368,6 +374,7 @@ export default function WebGLCanvasStage({
         isLowPower={effectiveLowPower}
       />
       <PostProcessingRig
+        supported={postProcessingSupported}
         enabled={enablePostProcessing}
         sceneId={sceneId}
         dprCap={dprCap}

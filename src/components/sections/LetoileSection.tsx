@@ -6,6 +6,7 @@ import { PORTFOLIO_ASSETS } from '../../data/portfolioAssets';
 import { PROJECTS } from '../../data/content';
 import { useExhibitionStage } from '../../context/ExhibitionStageContext';
 import {
+  classifyDeviceTier,
   computeChapterStageMetrics,
   computePlanetJourneyState,
   getNextPlanet,
@@ -18,6 +19,7 @@ import {
   preloadAdjacentPlanets,
   preloadPlanetAssets,
 } from '../../utils/planetaryAssetLoader';
+import { readBrowserDeviceInputs } from '../three/webglProbe';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -51,11 +53,70 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
   const reducedMotion = useReducedMotion();
   const { setEnvironmentState, planetJourneyRef, cancelPlanetJourneyRef } = useExhibitionStage();
   const project = PROJECTS.letoile;
-  const [selectedPlanet, setSelectedPlanet] = useState<PlanetKind | null>(null);
-  const [eagerPlanets, setEagerPlanets] = useState<Partial<Record<PlanetKind, boolean>>>({
-    mercury: true,
+  const [isDesktop, setIsDesktop] = useState<boolean>(() => {
+    const inputs = readBrowserDeviceInputs();
+    return (
+      classifyDeviceTier(
+        inputs.viewportWidth,
+        inputs.isCoarsePointer,
+        inputs.maxTouchPoints,
+        inputs.viewportHeight
+      ) === 'desktop'
+    );
   });
+  const [selectedPlanet, setSelectedPlanet] = useState<PlanetKind | null>(null);
+  const [eagerPlanets, setEagerPlanets] = useState<Partial<Record<PlanetKind, boolean>>>(() =>
+    isDesktop
+      ? { mercury: true, uranus: true, pluto: true, mars: true }
+      : { mercury: true }
+  );
   const prewarmedRef = useRef<Set<EnvironmentSceneId>>(new Set());
+
+  useEffect(() => {
+    const onResize = () => {
+      const inputs = readBrowserDeviceInputs();
+      const nextDesktop =
+        classifyDeviceTier(
+          inputs.viewportWidth,
+          inputs.isCoarsePointer,
+          inputs.maxTouchPoints,
+          inputs.viewportHeight
+        ) === 'desktop';
+      setIsDesktop((prev) => (prev === nextDesktop ? prev : nextDesktop));
+      if (nextDesktop) {
+        setEagerPlanets({ mercury: true, uranus: true, pluto: true, mars: true });
+      }
+    };
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
+    if (!isDesktop) return;
+    const warmAllDesktopChapters = () => {
+      void preloadPlanetAssets('mercury');
+      void preloadPlanetAssets('uranus');
+      void preloadPlanetAssets('pluto');
+      void preloadPlanetAssets('mars');
+    };
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    let timerId: number | undefined;
+    let idleId: number | undefined;
+    if (typeof win.requestIdleCallback === 'function') {
+      idleId = win.requestIdleCallback(warmAllDesktopChapters, { timeout: 450 });
+    } else {
+      timerId = window.setTimeout(warmAllDesktopChapters, 240);
+    }
+    return () => {
+      if (idleId !== undefined && typeof win.cancelIdleCallback === 'function') {
+        win.cancelIdleCallback(idleId);
+      }
+      if (timerId !== undefined) window.clearTimeout(timerId);
+    };
+  }, [isDesktop]);
 
   useEffect(() => {
     const markAdjacentEager = (scene: EnvironmentSceneId) => {
@@ -542,6 +603,9 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
           <div className="relative mx-auto max-w-[1380px] min-h-[60vw] sm:min-h-[68vh] flex items-center justify-center">
             <PortfolioImage
               asset={PORTFOLIO_ASSETS.letoile.intro.plate}
+              eager={isDesktop}
+              decoding={isDesktop ? 'sync' : 'async'}
+              reserveAspectRatio={isDesktop}
               className="w-full max-w-[1160px] h-auto object-contain opacity-92"
             />
             <div
@@ -550,15 +614,24 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
             >
               <PortfolioImage
                 asset={PORTFOLIO_ASSETS.letoile.intro.models}
+                eager={isDesktop}
+                decoding={isDesktop ? 'sync' : 'async'}
+                reserveAspectRatio={isDesktop}
                 className="w-[64%] sm:w-[46%] max-w-[660px] h-auto object-contain drop-shadow-[0_28px_60px_rgba(0,0,0,0.85)]"
               />
             </div>
             <PortfolioImage
               asset={PORTFOLIO_ASSETS.letoile.intro.illustrations[0]}
+              eager={isDesktop}
+              decoding={isDesktop ? 'sync' : 'async'}
+              reserveAspectRatio={isDesktop}
               className="hidden md:block absolute left-0 lg:left-6 bottom-4 w-[21%] max-w-[290px] h-auto object-contain animate-cutout-drift"
             />
             <PortfolioImage
               asset={PORTFOLIO_ASSETS.letoile.intro.illustrations[1]}
+              eager={isDesktop}
+              decoding={isDesktop ? 'sync' : 'async'}
+              reserveAspectRatio={isDesktop}
               className="hidden md:block absolute right-0 lg:right-6 bottom-6 w-[21%] max-w-[290px] h-auto object-contain animate-cutout-drift"
             />
           </div>
@@ -573,18 +646,27 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
             <div className="md:col-span-5">
               <PortfolioImage
                 asset={PORTFOLIO_ASSETS.letoile.photographs[0]}
+                eager={isDesktop}
+                decoding={isDesktop ? 'sync' : 'async'}
+                reserveAspectRatio={isDesktop}
                 className="w-full h-auto object-cover"
               />
             </div>
             <div className="md:col-span-4 md:pb-12">
               <PortfolioImage
                 asset={PORTFOLIO_ASSETS.letoile.photographs[1]}
+                eager={isDesktop}
+                decoding={isDesktop ? 'sync' : 'async'}
+                reserveAspectRatio={isDesktop}
                 className="w-full h-auto object-cover"
               />
             </div>
             <div className="md:col-span-3">
               <PortfolioImage
                 asset={PORTFOLIO_ASSETS.letoile.photographs[2]}
+                eager={isDesktop}
+                decoding={isDesktop ? 'sync' : 'async'}
+                reserveAspectRatio={isDesktop}
                 className="w-full h-auto object-cover"
               />
             </div>
@@ -597,18 +679,27 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
             <div className="md:col-span-3 md:col-start-2">
               <PortfolioImage
                 asset={PORTFOLIO_ASSETS.letoile.photographs[3]}
+                eager={isDesktop}
+                decoding={isDesktop ? 'sync' : 'async'}
+                reserveAspectRatio={isDesktop}
                 className="w-full h-auto object-cover"
               />
             </div>
             <div className="md:col-span-4 md:pt-10">
               <PortfolioImage
                 asset={PORTFOLIO_ASSETS.letoile.photographs[4]}
+                eager={isDesktop}
+                decoding={isDesktop ? 'sync' : 'async'}
+                reserveAspectRatio={isDesktop}
                 className="w-full h-auto object-cover"
               />
             </div>
             <div className="md:col-span-3">
               <PortfolioImage
                 asset={PORTFOLIO_ASSETS.letoile.photographs[5]}
+                eager={isDesktop}
+                decoding={isDesktop ? 'sync' : 'async'}
+                reserveAspectRatio={isDesktop}
                 className="w-full h-auto object-cover"
               />
             </div>
@@ -617,12 +708,13 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
       </div>
 
       {/* FOUR PLANETARY CHAPTERS — Tiled Edge-to-Edge With Pinned Portals */}
-      <div className="pb-12 sm:pb-20">
+      <div className={isDesktop ? '' : 'pb-12 sm:pb-20'}>
         {PORTFOLIO_ASSETS.letoile.chapters.map((chapter, idx) => {
           const chapterMeta = project.chapters?.[idx];
           const chapterId = (chapterMeta?.id || chapter.name.toLowerCase()) as EnvironmentSceneId;
           const chapterPlanet = chapterId as PlanetKind;
-          const isEagerChapter = Boolean(eagerPlanets[chapterPlanet]);
+          const isEagerChapter = isDesktop || Boolean(eagerPlanets[chapterPlanet]);
+          const desktopDecoding = isDesktop ? 'sync' : 'async';
           const accentHex = chapterMeta?.accentHex || '#F5F3EF';
           const isUranus = chapterId === 'uranus';
           const isPluto = chapterId === 'pluto';
@@ -634,7 +726,9 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
               id={`chapter-${chapterId}`}
               data-planet-chapter={chapterId}
               data-testid={`chapter-${chapterId}`}
-              className="relative w-full scroll-mt-24 pb-24 sm:pb-36"
+              className={`relative w-full scroll-mt-24 ${
+                isDesktop && isMars ? 'pb-44 sm:pb-56' : 'pb-24 sm:pb-36'
+              }`}
             >
               {/* Deliberate Pinned Planetary Portal Runway — zero dark box behind titles */}
               <div
@@ -684,6 +778,8 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                         <PortfolioImage
                           asset={chapter.plate}
                           eager={isEagerChapter}
+                          decoding={desktopDecoding}
+                          reserveAspectRatio={isDesktop}
                           className="w-full h-auto object-contain"
                         />
                       </div>
@@ -691,11 +787,15 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                         <PortfolioImage
                           asset={chapter.models[0]}
                           eager={isEagerChapter}
+                          decoding={desktopDecoding}
+                          reserveAspectRatio={isDesktop}
                           className="w-full h-auto object-contain drop-shadow-[0_24px_50px_rgba(0,0,0,0.8)]"
                         />
                         <PortfolioImage
                           asset={chapter.models[1]}
                           eager={isEagerChapter}
+                          decoding={desktopDecoding}
+                          reserveAspectRatio={isDesktop}
                           className="w-full h-auto object-contain translate-y-6 drop-shadow-[0_24px_50px_rgba(0,0,0,0.8)]"
                         />
                       </div>
@@ -706,7 +806,13 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                         <PortfolioImage
                           asset={chapter.illustration}
                           eager={isEagerChapter}
-                          className="max-h-[480px] w-auto object-contain"
+                          decoding={desktopDecoding}
+                          reserveAspectRatio={isDesktop}
+                          className={
+                            isDesktop
+                              ? 'h-[480px] max-h-[480px] w-auto object-contain'
+                              : 'max-h-[480px] w-auto object-contain'
+                          }
                         />
                       </div>
                       {chapter.swatches.map((sw, sIdx) => (
@@ -719,6 +825,8 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                           <PortfolioImage
                             asset={sw}
                             eager={isEagerChapter}
+                            decoding={desktopDecoding}
+                            reserveAspectRatio={isDesktop}
                             className="w-full max-w-[240px] mx-auto h-auto object-contain"
                           />
                         </div>
@@ -733,6 +841,8 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                       <PortfolioImage
                         asset={chapter.plate}
                         eager={isEagerChapter}
+                        decoding={desktopDecoding}
+                        reserveAspectRatio={isDesktop}
                         className="w-full h-auto object-contain"
                       />
                     </div>
@@ -746,6 +856,8 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                           <PortfolioImage
                             asset={m}
                             eager={isEagerChapter}
+                            decoding={desktopDecoding}
+                            reserveAspectRatio={isDesktop}
                             className="w-full max-h-[560px] object-contain mx-auto drop-shadow-[0_24px_55px_rgba(0,0,0,0.75)]"
                           />
                         </div>
@@ -761,6 +873,8 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                           <PortfolioImage
                             asset={sw}
                             eager={isEagerChapter}
+                            decoding={desktopDecoding}
+                            reserveAspectRatio={isDesktop}
                             className="w-full max-w-[240px] mx-auto h-auto object-contain"
                           />
                         </div>
@@ -769,7 +883,13 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                         <PortfolioImage
                           asset={chapter.illustration}
                           eager={isEagerChapter}
-                          className="max-h-[500px] w-auto object-contain"
+                          decoding={desktopDecoding}
+                          reserveAspectRatio={isDesktop}
+                          className={
+                            isDesktop
+                              ? 'h-[500px] max-h-[500px] w-auto object-contain'
+                              : 'max-h-[500px] w-auto object-contain'
+                          }
                         />
                       </div>
                     </div>
@@ -783,13 +903,21 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                         <PortfolioImage
                           asset={chapter.illustration}
                           eager={isEagerChapter}
-                          className="max-h-[540px] w-auto object-contain"
+                          decoding={desktopDecoding}
+                          reserveAspectRatio={isDesktop}
+                          className={
+                            isDesktop
+                              ? 'h-[540px] max-h-[540px] w-auto object-contain'
+                              : 'max-h-[540px] w-auto object-contain'
+                          }
                         />
                       </div>
                       <div className="lg:col-span-8 lg:order-1" data-chapter-float>
                         <PortfolioImage
                           asset={chapter.plate}
                           eager={isEagerChapter}
+                          decoding={desktopDecoding}
+                          reserveAspectRatio={isDesktop}
                           className="w-full h-auto object-contain"
                         />
                       </div>
@@ -804,6 +932,8 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                           <PortfolioImage
                             asset={m}
                             eager={isEagerChapter}
+                            decoding={desktopDecoding}
+                            reserveAspectRatio={isDesktop}
                             className="w-full max-h-[480px] object-contain mx-auto"
                           />
                         </div>
@@ -816,6 +946,8 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                           key={sw.slot}
                           asset={sw}
                           eager={isEagerChapter}
+                          decoding={desktopDecoding}
+                          reserveAspectRatio={isDesktop}
                           className="w-52 sm:w-64 h-auto object-contain"
                         />
                       ))}
@@ -830,6 +962,8 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                         <PortfolioImage
                           asset={chapter.plate}
                           eager={isEagerChapter}
+                          decoding={desktopDecoding}
+                          reserveAspectRatio={isDesktop}
                           className="w-full h-auto object-contain"
                         />
                       </div>
@@ -837,7 +971,13 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                         <PortfolioImage
                           asset={chapter.illustration}
                           eager={isEagerChapter}
-                          className="max-h-[520px] w-auto object-contain"
+                          decoding={desktopDecoding}
+                          reserveAspectRatio={isDesktop}
+                          className={
+                            isDesktop
+                              ? 'h-[520px] max-h-[520px] w-auto object-contain'
+                              : 'max-h-[520px] w-auto object-contain'
+                          }
                         />
                       </div>
                     </div>
@@ -848,6 +988,8 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                           key={m.slot}
                           asset={m}
                           eager={isEagerChapter}
+                          decoding={desktopDecoding}
+                          reserveAspectRatio={isDesktop}
                           className={`w-full max-h-[530px] object-contain mx-auto ${
                             mIdx === 1 ? 'md:-translate-y-8' : ''
                           }`}
@@ -861,6 +1003,8 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
                           key={sw.slot}
                           asset={sw}
                           eager={isEagerChapter}
+                          decoding={desktopDecoding}
+                          reserveAspectRatio={isDesktop}
                           className="w-56 sm:w-64 h-auto object-contain mx-auto"
                         />
                       ))}

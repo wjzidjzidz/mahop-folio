@@ -97,6 +97,7 @@ export function ProjectEnvironmentHost() {
   });
   const [capabilities, setCapabilities] = useState(initialEvaluation.caps);
   const [contextLost, setContextLost] = useState(false);
+  const [webglReady, setWebglReady] = useState(false);
   const [qualityTier, setQualityTier] = useState<WebGLQualityTier>('full');
   const [documentHidden, setDocumentHidden] = useState(() =>
     typeof document !== 'undefined' ? document.visibilityState === 'hidden' : false
@@ -189,7 +190,7 @@ export function ProjectEnvironmentHost() {
 
       {canRenderWebGL && (
         <>
-          {showHost && <WebGLFallbackBackdrop sceneId={sceneId} />}
+          {showHost && !webglReady && <WebGLFallbackBackdrop sceneId={sceneId} />}
           <Suspense fallback={null}>
             <LazyWebGLCanvasStage
               sceneId={sceneId}
@@ -208,7 +209,11 @@ export function ProjectEnvironmentHost() {
                   lockedTierModeRef.current[tierState.tier] = '2d';
                 }
               }}
-              onContextLostChange={setContextLost}
+              onContextLostChange={(lost) => {
+                setContextLost(lost);
+                if (lost) setWebglReady(false);
+              }}
+              onCanvasReady={() => setWebglReady(true)}
             />
           </Suspense>
         </>
