@@ -637,6 +637,47 @@ test('desktop Hero -> L’Étoile overview progression is strictly monotonic and
   assert.equal(portraitOverview.lookAt[1], 0);
 });
 
+test('mobile 2D planetary transitions guarantee jump-free continuous parallax across all seams and zero whole-canvas shiftY', () => {
+  const planetPairs: Array<[PlanetKind, PlanetKind]> = [
+    ['mercury', 'uranus'],
+    ['uranus', 'pluto'],
+    ['pluto', 'mars'],
+  ];
+
+  for (const [outPlanet, inPlanet] of planetPairs) {
+    // 1. End of outgoing chapter vs start of incoming chapter
+    const outgoingEnd = computePlanetary2DTransitionState(outPlanet, 1.0, false, 'sequential');
+    const incomingStart = computePlanetary2DTransitionState(inPlanet, 0.0, false, 'sequential');
+
+    // Both must be active in dissolve
+    assert.equal(outgoingEnd.dissolve.active, true);
+    assert.equal(incomingStart.dissolve.active, true);
+
+    // Canvas-level vertical shift must be 0 to prevent artificial viewport hopping
+    assert.equal(outgoingEnd.dissolve.outgoingShiftYPercent, 0);
+    assert.equal(outgoingEnd.dissolve.incomingShiftYPercent, 0);
+    assert.equal(incomingStart.dissolve.outgoingShiftYPercent, 0);
+    assert.equal(incomingStart.dissolve.incomingShiftYPercent, 0);
+
+    // Seam parity: outgoing planet parallax must remain locked at 1.0 without snapping down to 0
+    assert.equal(outgoingEnd.planetParallaxProgress[outPlanet], 1.0);
+    assert.equal(incomingStart.planetParallaxProgress[outPlanet], 1.0);
+
+    // Incoming planet parallax must start at 0.0 without inheriting outgoing planet's offset
+    assert.equal(outgoingEnd.planetParallaxProgress[inPlanet], 0.0);
+    assert.equal(incomingStart.planetParallaxProgress[inPlanet], 0.0);
+
+    // Mid-dissolve inside incoming chapter: outgoing stays at 1.0 while incoming begins moving past 0.22
+    const midIncoming = computePlanetary2DTransitionState(inPlanet, 0.15, false, 'sequential');
+    assert.equal(midIncoming.planetParallaxProgress[outPlanet], 1.0);
+    assert.equal(midIncoming.planetParallaxProgress[inPlanet], 0.0);
+
+    const lateIncoming = computePlanetary2DTransitionState(inPlanet, 0.40, false, 'sequential');
+    assert.equal(lateIncoming.planetParallaxProgress[outPlanet], 1.0);
+    assert.ok(lateIncoming.planetParallaxProgress[inPlanet] > 0.20);
+  }
+});
+
 
 
 

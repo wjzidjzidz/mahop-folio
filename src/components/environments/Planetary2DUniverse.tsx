@@ -430,6 +430,20 @@ export function Planetary2DUniverse({
   );
 
   const parallaxRef = useRef(0);
+  const mercuryParallaxRef = useRef<number>(0);
+  const uranusParallaxRef = useRef<number>(0);
+  const plutoParallaxRef = useRef<number>(0);
+  const marsParallaxRef = useRef<number>(0);
+  const planetParallaxRefMap = useMemo(
+    () => ({
+      mercury: mercuryParallaxRef,
+      uranus: uranusParallaxRef,
+      pluto: plutoParallaxRef,
+      mars: marsParallaxRef,
+    }),
+    []
+  );
+
   const targetSceneRef = useRef<EnvironmentSceneId>(sceneId);
   targetSceneRef.current = sceneId;
 
@@ -484,34 +498,13 @@ export function Planetary2DUniverse({
 
       scrubStateRef.current = nextScrub;
 
-      let effectiveProgress = nextScrub.progress;
-      const rawSt = computePlanetary2DTransitionState(
+      const effectiveProgress = nextScrub.progress;
+      const st = computePlanetary2DTransitionState(
         nextScrub.sceneId,
         effectiveProgress,
         reducedMotion,
         mode
       );
-
-      // Asset Readiness Gate: during forward sequential cross-dissolve, hold outgoing cleanly
-      // until the incoming planet's primary assets finish decoding (bounded by 650ms failsafe).
-      if (
-        !reducedMotion &&
-        mode === 'sequential' &&
-        rawSt.dissolve.active &&
-        rawSt.dissolve.incomingPlanet &&
-        !isPlanetAssetsReady(rawSt.dissolve.incomingPlanet)
-      ) {
-        if (nextScrub.sceneId === rawSt.dissolve.outgoingPlanet && effectiveProgress > 0.85) {
-          effectiveProgress = 0.85;
-        } else if (nextScrub.sceneId === rawSt.dissolve.incomingPlanet && effectiveProgress < 0.06) {
-          effectiveProgress = 0.02;
-        }
-      }
-
-      const st =
-        effectiveProgress === nextScrub.progress
-          ? rawSt
-          : computePlanetary2DTransitionState(nextScrub.sceneId, effectiveProgress, reducedMotion, mode);
 
       parallaxRef.current = st.worldParallaxProgress;
 
@@ -615,6 +608,9 @@ export function Planetary2DUniverse({
       for (let i = 0; i < PLANET_SEQUENCE.length; i++) {
         const p = PLANET_SEQUENCE[i];
         const layerEl = worldLayerRefs.current[p];
+        const planetParallax = st.planetParallaxProgress[p];
+        planetParallaxRefMap[p].current = planetParallax;
+
         let layerOp = 0;
         let layerScale = 1;
         let layerShiftY = 0;
@@ -648,6 +644,10 @@ export function Planetary2DUniverse({
         }
 
         if (layerEl) {
+          const parallaxStr = planetParallax.toFixed(4);
+          if (layerEl.style.getPropertyValue('--p2d-parallax') !== parallaxStr) {
+            layerEl.style.setProperty('--p2d-parallax', parallaxStr);
+          }
           layerEl.style.opacity = layerOp.toFixed(4);
           layerEl.style.visibility = isActive ? 'visible' : 'hidden';
           layerEl.style.zIndex = String(layerZ);
@@ -855,7 +855,7 @@ export function Planetary2DUniverse({
             <Planetary2DSingleWorld
               planet={planet}
               reducedMotion={reducedMotion}
-              parallaxRef={parallaxRef}
+              parallaxRef={planetParallaxRefMap[planet]}
               activeRef={worldActiveMap[planet]}
             />
           </div>

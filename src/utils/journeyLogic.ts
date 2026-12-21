@@ -591,8 +591,8 @@ function evalOrbitalDissolveCurves(
   const incomingOpacity = Number(smoothStep(0.0, 0.14, t).toFixed(4));
   const outgoingScale = Number(lerp(1.0, 0.945, smoothStep(0.0, 0.90, t)).toFixed(4));
   const incomingScale = Number(lerp(1.045, 1.0, smoothStep(0.0, 0.92, t)).toFixed(4));
-  const outgoingShiftYPercent = Number(lerp(0.0, -3.2, smoothStep(0.0, 0.90, t)).toFixed(2));
-  const incomingShiftYPercent = Number(lerp(3.0, 0.0, smoothStep(0.0, 0.92, t)).toFixed(2));
+  const outgoingShiftYPercent = 0;
+  const incomingShiftYPercent = 0;
   const haloOpacity = Number((Math.sin(clamp01(t / 0.96) * Math.PI) * 0.52).toFixed(4));
   const haloColorMix = Number(smoothStep(0.14, 0.82, t).toFixed(4));
 
@@ -1388,8 +1388,43 @@ export interface Planetary2DTransitionState {
   exteriorOpacity: number;
   interiorWorldOpacity: number;
   worldParallaxProgress: number;
+  planetParallaxProgress: Record<PlanetKind, number>;
   recedeFactor: number;
   dissolve: OrbitalCrossDissolveState;
+}
+
+function computePlanetParallaxMap(
+  activePlanet: PlanetKind | null,
+  chapterProgress: number,
+  dissolve: OrbitalCrossDissolveState
+): Record<PlanetKind, number> {
+  const result: Record<PlanetKind, number> = {
+    mercury: 0,
+    uranus: 0,
+    pluto: 0,
+    mars: 0,
+  };
+
+  if (!activePlanet) {
+    return result;
+  }
+
+  const p = clamp01(chapterProgress);
+  const activeParallax = Number(clamp01((p - 0.22) / 0.78).toFixed(4));
+
+  if (dissolve.active && dissolve.outgoingPlanet && dissolve.incomingPlanet) {
+    if (activePlanet === dissolve.outgoingPlanet) {
+      result[dissolve.outgoingPlanet] = activeParallax;
+      result[dissolve.incomingPlanet] = 0;
+    } else if (activePlanet === dissolve.incomingPlanet) {
+      result[dissolve.outgoingPlanet] = 1.0;
+      result[dissolve.incomingPlanet] = activeParallax;
+    }
+  } else {
+    result[activePlanet] = activeParallax;
+  }
+
+  return result;
 }
 
 /**
@@ -1416,6 +1451,12 @@ export function computePlanetary2DTransitionState(
     pluto: 1,
     mars: 1,
   };
+  const zeroParallax: Record<PlanetKind, number> = {
+    mercury: 0,
+    uranus: 0,
+    pluto: 0,
+    mars: 0,
+  };
 
   if (sceneId === 'gateway') {
     const liftT = reducedMotion ? 0 : smoothStep(0.02, 0.96, p);
@@ -1432,6 +1473,7 @@ export function computePlanetary2DTransitionState(
       exteriorOpacity: 1,
       interiorWorldOpacity: 0,
       worldParallaxProgress: 0,
+      planetParallaxProgress: zeroParallax,
       recedeFactor: 0,
       dissolve,
     };
@@ -1456,6 +1498,7 @@ export function computePlanetary2DTransitionState(
       exteriorOpacity: 1,
       interiorWorldOpacity: 0,
       worldParallaxProgress: 0,
+      planetParallaxProgress: zeroParallax,
       recedeFactor: 0,
       dissolve,
     };
@@ -1485,10 +1528,18 @@ export function computePlanetary2DTransitionState(
       exteriorOpacity: 0,
       interiorWorldOpacity: 1,
       worldParallaxProgress: 0.25,
+      planetParallaxProgress: {
+        mercury: sceneId === 'mercury' ? 0.25 : 0,
+        uranus: sceneId === 'uranus' ? 0.25 : 0,
+        pluto: sceneId === 'pluto' ? 0.25 : 0,
+        mars: sceneId === 'mars' ? 0.25 : 0,
+      },
       recedeFactor: 0.25,
       dissolve,
     };
   }
+
+  const planetParallaxProgress = computePlanetParallaxMap(sceneId, p, dissolve);
 
   // Sequential Inter-Planetary Orbital Atmosphere Cross-Dissolve (no overview snap, no hard circular wipe)
   if (transitionMode === 'sequential' && (dissolve.active || getPreviousPlanet(sceneId) !== null)) {
@@ -1517,6 +1568,7 @@ export function computePlanetary2DTransitionState(
       exteriorOpacity: 0,
       interiorWorldOpacity: 1,
       worldParallaxProgress,
+      planetParallaxProgress,
       recedeFactor,
       dissolve,
     };
@@ -1560,6 +1612,7 @@ export function computePlanetary2DTransitionState(
     exteriorOpacity,
     interiorWorldOpacity,
     worldParallaxProgress,
+    planetParallaxProgress,
     recedeFactor,
     dissolve,
   };
