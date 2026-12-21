@@ -37,11 +37,11 @@ export function AuroraSection({ showHeader = true }: AuroraSectionProps) {
         start: 'top 62%',
         end: 'bottom 38%',
         scrub: true,
-        onEnter: () => {
-          setEnvironmentState('aurora-punk', 0.05, 0, 0);
+        onEnter: (self) => {
+          if (self.isActive) setEnvironmentState('aurora-punk', 0.05, 0, 0);
         },
-        onEnterBack: () => {
-          setEnvironmentState('aurora-punk', 0.92, 0, 0);
+        onEnterBack: (self) => {
+          if (self.isActive) setEnvironmentState('aurora-punk', 0.92, 0, 0);
         },
         onToggle: (self) => {
           if (self.isActive) {

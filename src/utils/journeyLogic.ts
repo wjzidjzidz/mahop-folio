@@ -699,14 +699,17 @@ export function computeSolarSystemState(
 ): SolarSystemCameraState {
   const p = clamp01(chapterProgress);
   const dissolve = computeOrbitalCrossDissolveState(sceneId, p, transitionMode, reducedMotion);
+  const isDesktopLandscape = aspectRatio >= 1.0;
   const portraitPush = aspectRatio < 0.9 ? (0.9 - aspectRatio) * 10.6 : 0;
   const overviewFov =
     aspectRatio < 0.85
       ? Number(lerp(56, 46, clamp01((aspectRatio - 0.45) / 0.4)).toFixed(2))
       : 46;
   const planetSpreadX = aspectRatio < 0.88 ? Number(Math.max(0.58, aspectRatio / 0.88).toFixed(3)) : 1;
-  const overviewCam: [number, number, number] = [0, 0.22, Number((11.4 + portraitPush).toFixed(3))];
-  const overviewLook: [number, number, number] = [0, 0, -3.0];
+  const overviewCam: [number, number, number] = isDesktopLandscape
+    ? [0, 0.48, 11.75]
+    : [0, 0.22, Number((11.4 + portraitPush).toFixed(3))];
+  const overviewLook: [number, number, number] = isDesktopLandscape ? [0, 1.26, -3.0] : [0, 0, -3.0];
 
   const defaultScales: Record<PlanetKind, number> = {
     mercury: SOLAR_PLANET_SPECS.mercury.baseScale,
@@ -716,15 +719,22 @@ export function computeSolarSystemState(
   };
 
   if (sceneId === 'gateway') {
-    const entryT = reducedMotion ? 0 : smoothStep(0.02, 0.96, p);
+    const entryT = reducedMotion
+      ? 0
+      : isDesktopLandscape
+        ? smoothStep(0.0, 0.98, p)
+        : smoothStep(0.02, 0.96, p);
+    const startCamY = isDesktopLandscape ? 1.62 : 1.45;
+    const startCamZ = isDesktopLandscape ? 13.6 : 13.4 + portraitPush;
+    const startLookY = isDesktopLandscape ? 4.95 : 3.85;
     const camPos: [number, number, number] = [
       0,
-      Number(lerp(1.45, overviewCam[1], entryT).toFixed(3)),
-      Number(lerp(13.4 + portraitPush, overviewCam[2], entryT).toFixed(3)),
+      Number(lerp(startCamY, overviewCam[1], entryT).toFixed(3)),
+      Number(lerp(startCamZ, overviewCam[2], entryT).toFixed(3)),
     ];
     const camLook: [number, number, number] = [
       0,
-      Number(lerp(3.85, overviewLook[1], entryT).toFixed(3)),
+      Number(lerp(startLookY, overviewLook[1], entryT).toFixed(3)),
       overviewLook[2],
     ];
     return {

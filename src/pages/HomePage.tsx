@@ -93,16 +93,22 @@ export function HomePage() {
     let heroDetached = false;
     let lastGatewayProgress = -1;
 
-    const applyGatewayVisuals = (rawGatewayProgress: number, force = false) => {
+    const applyGatewayMaskCss = (rawGatewayProgress: number) => {
       const clamped = Math.min(1, Math.max(0, rawGatewayProgress));
-      if (!force && Math.abs(clamped - lastGatewayProgress) < 0.001) return;
-      lastGatewayProgress = clamped;
-
       const horizon = computeHeroHorizonRevealMetrics(clamped, reducedMotion);
       gatewayEl.style.setProperty('--hero-mask-start', `${horizon.maskStartPercent}%`);
       gatewayEl.style.setProperty('--hero-mask-feather', `${horizon.maskFeatherPercent}%`);
       gatewayEl.style.setProperty('--hero-mask-op', String(horizon.maskOpacity));
       gatewayEl.style.setProperty('--hero-cue-op', String(horizon.scrollCueOpacity));
+      return { clamped, horizon };
+    };
+
+    const applyGatewayVisuals = (rawGatewayProgress: number, force = false) => {
+      const clamped = Math.min(1, Math.max(0, rawGatewayProgress));
+      if (!force && Math.abs(clamped - lastGatewayProgress) < 0.001) return;
+      lastGatewayProgress = clamped;
+
+      const { horizon } = applyGatewayMaskCss(clamped);
 
       if (!planetJourneyRef.current.active) {
         setEnvironmentState('gateway', clamped, horizon.sceneOpacity, 0);
@@ -148,8 +154,20 @@ export function HomePage() {
         start: 'top top',
         end: 'bottom 28%',
         scrub: true,
-        onEnter: (self) => applyGatewayVisuals(self.progress),
-        onEnterBack: (self) => applyGatewayVisuals(self.progress),
+        onEnter: (self) => {
+          if (self.isActive) applyGatewayVisuals(self.progress);
+        },
+        onEnterBack: (self) => applyGatewayVisuals(self.progress, true),
+        onLeave: () => {
+          lastGatewayProgress = 1;
+          applyGatewayMaskCss(1);
+        },
+        onLeaveBack: () => applyGatewayVisuals(0, true),
+        onRefresh: (self) => {
+          if (self.isActive || window.scrollY <= 2) {
+            applyGatewayVisuals(window.scrollY <= 2 ? 0 : self.progress, true);
+          }
+        },
         onUpdate: (self) => {
           if (self.isActive) {
             applyGatewayVisuals(self.progress);

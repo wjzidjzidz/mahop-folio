@@ -11,7 +11,6 @@ import {
   type EnvironmentSceneId,
   type PlanetKind,
 } from '../../utils/journeyLogic';
-import { isPlanetAssetsReady } from '../../utils/planetaryAssetLoader';
 
 interface PlanetScenesProps {
   sceneId: EnvironmentSceneId;
@@ -23,8 +22,10 @@ interface PlanetScenesProps {
 const _dummy = new THREE.Object3D();
 const _targetCamPos = new THREE.Vector3();
 const _targetLookAt = new THREE.Vector3();
-const _currentLookAt = new THREE.Vector3(0, 0, -3.0);
+const _currentLookAt = new THREE.Vector3(0, 4.95, -3.0);
 const _bgColor = new THREE.Color('#040406');
+const _savedClearColor = new THREE.Color();
+const _drawSize = new THREE.Vector2();
 const _colorA = new THREE.Color();
 const _colorB = new THREE.Color();
 const _vecA = new THREE.Vector3();
@@ -392,6 +393,38 @@ function createSunCoronaMaterial(coreHex: string, haloHex: string) {
   });
 }
 
+const DISSOLVE_COMPOSITE_VERT = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+  }
+`;
+
+const DISSOLVE_COMPOSITE_FRAG = /* glsl */ `
+  uniform sampler2D tOutgoing;
+  uniform float uOutgoingWeight;
+  uniform float uOutgoingGain;
+  uniform float uHaloStrength;
+  uniform vec3 uHaloColor;
+  varying vec2 vUv;
+
+  void main() {
+    vec4 outTex = texture2D(tOutgoing, vUv);
+    vec2 centered = vUv - vec2(0.5);
+    float radial = exp(-dot(centered, centered) * 3.1);
+    float horizonBand = exp(-pow((vUv.y - 0.44) * 3.2, 2.0));
+    float mist = uHaloStrength * (0.42 * radial + 0.58 * horizonBand);
+
+    vec3 color = outTex.rgb * uOutgoingGain + uHaloColor * (mist * 0.24);
+    float alpha = clamp(uOutgoingWeight + mist * 0.12 * (1.0 - abs(uOutgoingWeight * 2.0 - 1.0)), 0.0, 1.0);
+
+    gl_FragColor = vec4(color, alpha);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
 /**
  * Unified Four-Planet L'ETOILE MAHO Cosmic Universe + Upgraded Planetary Habitats:
  * 1. Overview: Mercury, Uranus, Pluto, and Mars orbit simultaneously in separated quadrants
@@ -426,6 +459,9 @@ export function PlanetScenes({
   const marsBouldersRef = useRef<THREE.Group>(null);
 
   const portalVeilRef = useRef<THREE.Mesh>(null);
+  const dissolveOverlayRef = useRef<THREE.Mesh>(null);
+  const dissolveTargetRef = useRef<THREE.WebGLRenderTarget | null>(null);
+  const cameraInitializedRef = useRef<boolean>(false);
   const habitatGroupRef = useRef<THREE.Group>(null);
   const habitatMotesRef = useRef<THREE.InstancedMesh>(null);
   const habitatStarsRef = useRef<THREE.InstancedMesh>(null);
@@ -565,6 +601,27 @@ export function PlanetScenes({
     []
   );
 
+  const dissolveCompositeMat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        uniforms: {
+          tOutgoing: { value: null },
+          uOutgoingWeight: { value: 0 },
+          uOutgoingGain: { value: 1 },
+          uHaloStrength: { value: 0 },
+          uHaloColor: { value: new THREE.Color('#95BFBC') },
+        },
+        vertexShader: DISSOLVE_COMPOSITE_VERT,
+        fragmentShader: DISSOLVE_COMPOSITE_FRAG,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: true,
+        blending: THREE.NormalBlending,
+      }),
+    []
+  );
+
   const shardGeom = useMemo(() => {
     const g = new THREE.OctahedronGeometry(0.14, 0);
     g.scale(0.8, 1.85, 0.65);
@@ -614,6 +671,9 @@ export function PlanetScenes({
       marsHazeMat.dispose();
       mercurySunCoronaMat.dispose();
       marsSunCoronaMat.dispose();
+      dissolveCompositeMat.dispose();
+      dissolveTargetRef.current?.dispose();
+      dissolveTargetRef.current = null;
       shardGeom.dispose();
       mesaGeom.dispose();
     };
@@ -641,6 +701,7 @@ export function PlanetScenes({
     marsHazeMat,
     mercurySunCoronaMat,
     marsSunCoronaMat,
+    dissolveCompositeMat,
     shardGeom,
     mesaGeom,
   ]);
@@ -816,10 +877,10 @@ export function PlanetScenes({
     prevWorldGroupRef.current = worldGroup;
     smoothedProgressRef.current = rawProgress;
 
-    let activeProgress = smoothedProgressRef.current;
+    const activeProgress = smoothedProgressRef.current;
     const aspect = size.width / Math.max(1, size.height);
 
-    const rawSolarState = computeSolarSystemState(
+    const solarState = computeSolarSystemState(
       activeSceneId,
       activeProgress,
       isStatic,
@@ -827,35 +888,20 @@ export function PlanetScenes({
       transitionMode
     );
 
-    // Readiness Gate: hold forward dissolve briefly if incoming chapter artwork hasn't decoded yet
-    if (
-      !isStatic &&
-      transitionMode === 'sequential' &&
-      rawSolarState.dissolve.active &&
-      rawSolarState.dissolve.incomingPlanet &&
-      !isPlanetAssetsReady(rawSolarState.dissolve.incomingPlanet)
-    ) {
-      if (activeSceneId === rawSolarState.dissolve.outgoingPlanet && activeProgress > 0.85) {
-        activeProgress = 0.85;
-      } else if (activeSceneId === rawSolarState.dissolve.incomingPlanet && activeProgress < 0.06) {
-        activeProgress = 0.02;
-      }
-    }
-
-    const solarState =
-      activeProgress === smoothedProgressRef.current
-        ? rawSolarState
-        : computeSolarSystemState(activeSceneId, activeProgress, isStatic, aspect, transitionMode);
-    const damp = isStatic ? 1 : 1 - Math.exp((journey.active ? -12 : -22) * dt);
+    // Synchronize scroll 1:1 with zero catch-up lag; keep gentle damping only for automated I-IV flights
+    const damp = isStatic || !journey.active ? 1 : 1 - Math.exp(-12 * dt);
 
     _targetCamPos.set(...solarState.cameraPosition);
     _targetLookAt.set(...solarState.lookAt);
 
     if (
+      !cameraInitializedRef.current ||
       isStatic ||
+      !journey.active ||
       Math.abs(camera.position.y - _targetCamPos.y) > 4.0 ||
       camera.position.distanceTo(_targetCamPos) > 6.0
     ) {
+      cameraInitializedRef.current = true;
       camera.position.copy(_targetCamPos);
       _currentLookAt.copy(_targetLookAt);
     } else {
@@ -878,30 +924,25 @@ export function PlanetScenes({
       Boolean(solarState.dissolve.outgoingPlanet) &&
       Boolean(solarState.dissolve.incomingPlanet);
 
-    if (isDissolving && solarState.dissolve.outgoingPlanet && solarState.dissolve.incomingPlanet) {
-      _colorA.set(PLANET_SKY_COLORS[solarState.dissolve.outgoingPlanet]);
-      _colorB.set(PLANET_SKY_COLORS[solarState.dissolve.incomingPlanet]);
-      _bgColor.copy(_colorA).lerp(_colorB, solarState.dissolve.haloColorMix);
-    } else {
-      const skyHex =
-        activePlanet && solarState.interiorWorldOpacity > 0.25
-          ? PLANET_SKY_COLORS[activePlanet]
-          : PLANET_SKY_COLORS.overview;
+    const configureFog = (skyHex: string, nearVal: number, farVal: number, fogDamp: number) => {
       _bgColor.set(skyHex);
-    }
-    if (scene.fog instanceof THREE.Fog) {
-      scene.fog.color.lerp(_bgColor, damp);
-      scene.fog.near = THREE.MathUtils.lerp(
-        scene.fog.near,
-        activePlanet && solarState.interiorWorldOpacity > 0.35 ? 10 : 12,
-        damp
-      );
-      scene.fog.far = THREE.MathUtils.lerp(
-        scene.fog.far,
-        activePlanet && solarState.interiorWorldOpacity > 0.35 ? 34 : 30,
-        damp
-      );
-    }
+      if (scene.fog instanceof THREE.Fog) {
+        scene.fog.color.lerp(_bgColor, fogDamp);
+        scene.fog.near = THREE.MathUtils.lerp(scene.fog.near, nearVal, fogDamp);
+        scene.fog.far = THREE.MathUtils.lerp(scene.fog.far, farVal, fogDamp);
+      }
+    };
+
+    const singleSkyHex =
+      activePlanet && solarState.interiorWorldOpacity > 0.25
+        ? PLANET_SKY_COLORS[activePlanet]
+        : PLANET_SKY_COLORS.overview;
+    configureFog(
+      singleSkyHex,
+      activePlanet && solarState.interiorWorldOpacity > 0.35 ? 10 : 12,
+      activePlanet && solarState.interiorWorldOpacity > 0.35 ? 34 : 30,
+      damp
+    );
 
     if (exteriorGroupRef.current) {
       exteriorGroupRef.current.visible = solarState.exteriorOpacity > 0.015;
@@ -919,7 +960,11 @@ export function PlanetScenes({
     ) => {
       const spec = SOLAR_PLANET_SPECS[kind];
       const desiredScale = solarState.planetScales[kind];
-      const [rawX, ty, tz] = computePlanetWorldPosition(kind, t, solarState.focusPlanet, isStatic);
+      const [orbitX, orbitY, orbitZ] = computePlanetWorldPosition(kind, t, null, isStatic);
+      const orbitBlend = solarState.focusPlanet === kind ? 1 - 0.82 * solarState.portalApproach : 1;
+      const rawX = spec.anchor[0] + (orbitX - spec.anchor[0]) * orbitBlend;
+      const ty = spec.anchor[1] + (orbitY - spec.anchor[1]) * orbitBlend;
+      const tz = spec.anchor[2] + (orbitZ - spec.anchor[2]) * orbitBlend;
       const tx = rawX * solarState.planetSpreadX;
 
       if (group) {
@@ -970,22 +1015,15 @@ export function PlanetScenes({
     }
 
     if (portalVeilRef.current) {
-      const veilVis = solarState.portalVeilOpacity > 0.01 && activePlanet !== null;
+      const veilVis = !isDissolving && solarState.portalVeilOpacity > 0.01 && activePlanet !== null;
       portalVeilRef.current.visible = veilVis;
       if (veilVis && activePlanet) {
         portalVeilRef.current.position.copy(camera.position);
         portalVeilRef.current.quaternion.copy(camera.quaternion);
         portalVeilRef.current.translateZ(-1.6);
         const vMat = portalVeilRef.current.material as THREE.MeshBasicMaterial;
-        if (isDissolving && solarState.dissolve.outgoingPlanet && solarState.dissolve.incomingPlanet) {
-          _colorA.set(PORTAL_VEIL_COLORS[solarState.dissolve.outgoingPlanet]);
-          _colorB.set(PORTAL_VEIL_COLORS[solarState.dissolve.incomingPlanet]);
-          vMat.color.copy(_colorA).lerp(_colorB, solarState.dissolve.haloColorMix);
-          vMat.opacity = solarState.portalVeilOpacity * 0.52;
-        } else {
-          vMat.color.set(PORTAL_VEIL_COLORS[activePlanet]);
-          vMat.opacity = solarState.portalVeilOpacity;
-        }
+        vMat.color.set(PORTAL_VEIL_COLORS[activePlanet]);
+        vMat.opacity = solarState.portalVeilOpacity;
       }
     }
 
@@ -1003,162 +1041,212 @@ export function PlanetScenes({
       mars: marsWorldRef.current,
     };
 
-    const worldFades: Record<PlanetKind, number> = {
-      mercury: 0,
-      uranus: 0,
-      pluto: 0,
-      mars: 0,
-    };
-
-    if (worldVis && activePlanet) {
-      if (isDissolving && solarState.dissolve.outgoingPlanet && solarState.dissolve.incomingPlanet) {
-        worldFades[solarState.dissolve.outgoingPlanet] =
-          solarState.dissolve.outgoingOpacity * baseWorldFade;
-        worldFades[solarState.dissolve.incomingPlanet] =
-          solarState.dissolve.incomingOpacity * baseWorldFade;
-      } else {
-        worldFades[activePlanet] = baseWorldFade;
-      }
-    }
-
-    PLANET_SEQUENCE.forEach((planet) => {
-      const grp = worldRefs[planet];
-      const fade = worldFades[planet];
-      const isVisible = fade > 0.015;
-      if (grp) {
-        grp.visible = isVisible;
-        if (isVisible && isDissolving) {
-          if (planet === solarState.dissolve.outgoingPlanet) {
-            grp.position.set(0, -24 + 0.34 * dissolveT, 0);
-            grp.scale.setScalar(1 - 0.04 * dissolveT);
-          } else if (planet === solarState.dissolve.incomingPlanet) {
-            grp.position.set(0, -24 - 0.28 * (1 - dissolveT), -1.15 * (1 - dissolveT));
-            grp.scale.setScalar(1.035 - 0.035 * dissolveT);
-          } else {
-            grp.position.set(0, -24, 0);
-            grp.scale.setScalar(1);
-          }
-        } else {
-          grp.position.set(0, -24, 0);
-          grp.scale.setScalar(1);
-        }
-      }
-
+    const setPlanetMaterialsFade = (planet: PlanetKind, fade: number) => {
       const indexed = worldMatIndexRef.current[planet];
-      const isOutgoing = isDissolving && planet === solarState.dissolve.outgoingPlanet;
+      const fullOpaque = fade >= 0.99;
       for (let i = 0; i < indexed.length; i++) {
         const entry = indexed[i];
-        if (!isVisible) {
-          entry.mat.transparent = entry.baseTransparent;
-          entry.mat.opacity = entry.baseOpacity;
-          entry.mat.depthWrite = entry.baseDepthWrite;
-        } else if (fade >= 0.99 && !isDissolving) {
+        if (fullOpaque) {
           entry.mat.transparent = entry.baseTransparent;
           entry.mat.opacity = entry.baseOpacity;
           entry.mat.depthWrite = entry.baseDepthWrite;
         } else {
           entry.mat.transparent = true;
           entry.mat.opacity = entry.baseOpacity * fade;
-          entry.mat.depthWrite =
-            !isOutgoing && fade > 0.45 ? entry.baseDepthWrite : false;
+          entry.mat.depthWrite = fade > 0.45 ? entry.baseDepthWrite : false;
         }
       }
-    });
+    };
 
-    if (worldVis && activePlanet) {
-      mercurySkyMat.uniforms.uOpacity.value = worldFades.mercury;
-      uranusSkyMat.uniforms.uOpacity.value = worldFades.uranus;
-      plutoSkyMat.uniforms.uOpacity.value = worldFades.pluto;
-      marsSkyMat.uniforms.uOpacity.value = worldFades.mars;
+    const configureHabitatEnvironment = (planet: PlanetKind, fade: number) => {
+      mercurySkyMat.uniforms.uOpacity.value = planet === 'mercury' ? fade : 0;
+      uranusSkyMat.uniforms.uOpacity.value = planet === 'uranus' ? fade : 0;
+      plutoSkyMat.uniforms.uOpacity.value = planet === 'pluto' ? fade : 0;
+      marsSkyMat.uniforms.uOpacity.value = planet === 'mars' ? fade : 0;
 
-      charonAtmoMat.uniforms.uOpacity.value = worldFades.pluto;
+      charonAtmoMat.uniforms.uOpacity.value = planet === 'pluto' ? fade : 0;
       auroraRibbonMat.uniforms.uTime.value = isStatic ? 0 : t;
-      auroraRibbonMat.uniforms.uOpacity.value = worldFades.uranus;
-      mercurySunCoronaMat.uniforms.uOpacity.value = worldFades.mercury;
-      marsSunCoronaMat.uniforms.uOpacity.value = worldFades.mars;
-      mercuryHazeMat.uniforms.uOpacity.value = 0.28 * worldFades.mercury;
-      plutoHazeMat.uniforms.uOpacity.value = 0.24 * worldFades.pluto;
-      marsHazeMat.uniforms.uOpacity.value = 0.3 * worldFades.mars;
+      auroraRibbonMat.uniforms.uOpacity.value = planet === 'uranus' ? fade : 0;
+      mercurySunCoronaMat.uniforms.uOpacity.value = planet === 'mercury' ? fade : 0;
+      marsSunCoronaMat.uniforms.uOpacity.value = planet === 'mars' ? fade : 0;
+      mercuryHazeMat.uniforms.uOpacity.value = planet === 'mercury' ? 0.28 * fade : 0;
+      plutoHazeMat.uniforms.uOpacity.value = planet === 'pluto' ? 0.24 * fade : 0;
+      marsHazeMat.uniforms.uOpacity.value = planet === 'mars' ? 0.3 * fade : 0;
 
-      // Smoothly morph unified 4-light habitat rig between outgoing and incoming planets (0 shader recompiles)
-      const rigA =
-        isDissolving && solarState.dissolve.outgoingPlanet
-          ? HABITAT_LIGHT_RIGS[solarState.dissolve.outgoingPlanet]
-          : HABITAT_LIGHT_RIGS[activePlanet];
-      const rigB =
-        isDissolving && solarState.dissolve.incomingPlanet
-          ? HABITAT_LIGHT_RIGS[solarState.dissolve.incomingPlanet]
-          : rigA;
-      const mix = isDissolving ? solarState.dissolve.haloColorMix : 0;
-
+      const rig = HABITAT_LIGHT_RIGS[planet];
       if (habitatHemiLightRef.current) {
-        _colorA.set(rigA.hemiSky);
-        _colorB.set(rigB.hemiSky);
-        habitatHemiLightRef.current.color.copy(_colorA).lerp(_colorB, mix);
-        _colorA.set(rigA.hemiGround);
-        _colorB.set(rigB.hemiGround);
-        habitatHemiLightRef.current.groundColor.copy(_colorA).lerp(_colorB, mix);
-        habitatHemiLightRef.current.intensity = THREE.MathUtils.lerp(rigA.hemiInt, rigB.hemiInt, mix);
+        habitatHemiLightRef.current.color.set(rig.hemiSky);
+        habitatHemiLightRef.current.groundColor.set(rig.hemiGround);
+        habitatHemiLightRef.current.intensity = rig.hemiInt;
       }
       if (habitatDirLightRef.current) {
-        _colorA.set(rigA.dirColor);
-        _colorB.set(rigB.dirColor);
-        habitatDirLightRef.current.color.copy(_colorA).lerp(_colorB, mix);
-        _vecA.set(...rigA.dirPos);
-        _vecB.set(...rigB.dirPos);
-        habitatDirLightRef.current.position.copy(_vecA).lerp(_vecB, mix);
-        habitatDirLightRef.current.intensity = THREE.MathUtils.lerp(rigA.dirInt, rigB.dirInt, mix);
+        habitatDirLightRef.current.color.set(rig.dirColor);
+        habitatDirLightRef.current.position.set(...rig.dirPos);
+        habitatDirLightRef.current.intensity = rig.dirInt;
       }
       if (habitatPoint1Ref.current) {
-        _colorA.set(rigA.p1Color);
-        _colorB.set(rigB.p1Color);
-        habitatPoint1Ref.current.color.copy(_colorA).lerp(_colorB, mix);
-        _vecA.set(...rigA.p1Pos);
-        _vecB.set(...rigB.p1Pos);
-        habitatPoint1Ref.current.position.copy(_vecA).lerp(_vecB, mix);
-        habitatPoint1Ref.current.intensity = THREE.MathUtils.lerp(rigA.p1Int, rigB.p1Int, mix);
-        habitatPoint1Ref.current.distance = THREE.MathUtils.lerp(rigA.p1Dist, rigB.p1Dist, mix);
+        habitatPoint1Ref.current.color.set(rig.p1Color);
+        habitatPoint1Ref.current.position.set(...rig.p1Pos);
+        habitatPoint1Ref.current.intensity = rig.p1Int;
+        habitatPoint1Ref.current.distance = rig.p1Dist;
       }
       if (habitatPoint2Ref.current) {
-        _colorA.set(rigA.p2Color);
-        _colorB.set(rigB.p2Color);
-        habitatPoint2Ref.current.color.copy(_colorA).lerp(_colorB, mix);
-        _vecA.set(...rigA.p2Pos);
-        _vecB.set(...rigB.p2Pos);
-        habitatPoint2Ref.current.position.copy(_vecA).lerp(_vecB, mix);
-        habitatPoint2Ref.current.intensity = THREE.MathUtils.lerp(rigA.p2Int, rigB.p2Int, mix);
-        habitatPoint2Ref.current.distance = THREE.MathUtils.lerp(rigA.p2Dist, rigB.p2Dist, mix);
+        habitatPoint2Ref.current.color.set(rig.p2Color);
+        habitatPoint2Ref.current.position.set(...rig.p2Pos);
+        habitatPoint2Ref.current.intensity = rig.p2Int;
+        habitatPoint2Ref.current.distance = rig.p2Dist;
+      }
+      if (habitatMotesRef.current) {
+        const motesMat = habitatMotesRef.current.material as THREE.MeshBasicMaterial;
+        motesMat.color.set(MOTES_COLORS[planet]);
+        motesMat.opacity = 0.58 * baseWorldFade;
+      }
+      configureFog(PLANET_SKY_COLORS[planet], 10, 34, 1);
+    };
+
+    if (worldVis && activePlanet && habitatMotesRef.current && !isStatic) {
+      const isWindyMars = activePlanet === 'mars';
+      const isRisingMercury = activePlanet === 'mercury';
+      for (let i = 0; i < habitatMotes.count; i++) {
+        const m = habitatMotes.items[i];
+        const x = isWindyMars
+          ? (((m.x + t * m.speed * 2.2 + 10) % 20) - 10)
+          : m.x + Math.sin(t * 0.4 + m.phase) * 0.35;
+        const y = isRisingMercury
+          ? -26.2 + ((m.y + 26.2 + t * m.speed * 0.65) % 6.8)
+          : m.y + Math.cos(t * 0.35 + m.phase) * 0.25;
+
+        _dummy.position.set(x, y, m.z);
+        _dummy.rotation.set(t * 0.3 + i, m.phase, 0);
+        _dummy.scale.setScalar(m.scale);
+        _dummy.updateMatrix();
+        habitatMotesRef.current.setMatrixAt(i, _dummy.matrix);
+      }
+      habitatMotesRef.current.instanceMatrix.needsUpdate = true;
+    }
+
+    if (
+      worldVis &&
+      activePlanet &&
+      isDissolving &&
+      solarState.dissolve.outgoingPlanet &&
+      solarState.dissolve.incomingPlanet
+    ) {
+      const outPlanet = solarState.dissolve.outgoingPlanet;
+      const inPlanet = solarState.dissolve.incomingPlanet;
+
+      // Keep every mesh strictly at its opaque hardware depth integrity during optical cross-dissolve
+      PLANET_SEQUENCE.forEach((planet) => {
+        setPlanetMaterialsFade(planet, 1);
+        const grp = worldRefs[planet];
+        if (grp) {
+          grp.visible = planet === outPlanet;
+          grp.position.set(0, -24, 0);
+          grp.scale.setScalar(1);
+        }
+      });
+
+      const outGrp = worldRefs[outPlanet];
+      const inGrp = worldRefs[inPlanet];
+      if (outGrp) {
+        outGrp.position.set(0, -24 + 0.18 * dissolveT, 0.35 * dissolveT);
+        outGrp.scale.setScalar(1 - 0.025 * dissolveT);
       }
 
-      if (habitatMotesRef.current && !isStatic) {
-        const isWindyMars = activePlanet === 'mars';
-        const isRisingMercury = activePlanet === 'mercury';
-        const motesMat = habitatMotesRef.current.material as THREE.MeshBasicMaterial;
-        if (isDissolving && solarState.dissolve.outgoingPlanet && solarState.dissolve.incomingPlanet) {
-          _colorA.set(MOTES_COLORS[solarState.dissolve.outgoingPlanet]);
-          _colorB.set(MOTES_COLORS[solarState.dissolve.incomingPlanet]);
-          motesMat.color.copy(_colorA).lerp(_colorB, solarState.dissolve.haloColorMix);
-        } else {
-          motesMat.color.set(MOTES_COLORS[activePlanet]);
-        }
-        motesMat.opacity = 0.58 * baseWorldFade;
+      if (dissolveOverlayRef.current) {
+        dissolveOverlayRef.current.visible = false;
+      }
 
-        for (let i = 0; i < habitatMotes.count; i++) {
-          const m = habitatMotes.items[i];
-          const x = isWindyMars
-            ? (((m.x + t * m.speed * 2.2 + 10) % 20) - 10)
-            : m.x + Math.sin(t * 0.4 + m.phase) * 0.35;
-          const y = isRisingMercury
-            ? -26.2 + ((m.y + 26.2 + t * m.speed * 0.65) % 6.8)
-            : m.y + Math.cos(t * 0.35 + m.phase) * 0.25;
+      // Pass 1: Render outgoing world cleanly into offscreen HDR/linear target
+      gl.getDrawingBufferSize(_drawSize);
+      const rtW = Math.max(1, Math.floor(_drawSize.x));
+      const rtH = Math.max(1, Math.floor(_drawSize.y));
+      let rt = dissolveTargetRef.current;
+      if (!rt) {
+        const supportsHalfFloat =
+          gl.capabilities.isWebGL2 &&
+          (gl.extensions.has('EXT_color_buffer_float') ||
+            gl.extensions.has('EXT_color_buffer_half_float'));
+        rt = new THREE.WebGLRenderTarget(rtW, rtH, {
+          minFilter: THREE.LinearFilter,
+          magFilter: THREE.LinearFilter,
+          format: THREE.RGBAFormat,
+          type: supportsHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
+          depthBuffer: true,
+          stencilBuffer: false,
+        });
+        rt.texture.colorSpace = THREE.LinearSRGBColorSpace;
+        dissolveTargetRef.current = rt;
+      } else if (rt.width !== rtW || rt.height !== rtH) {
+        rt.setSize(rtW, rtH);
+      }
 
-          _dummy.position.set(x, y, m.z);
-          _dummy.rotation.set(t * 0.3 + i, m.phase, 0);
-          _dummy.scale.setScalar(m.scale);
-          _dummy.updateMatrix();
-          habitatMotesRef.current.setMatrixAt(i, _dummy.matrix);
+      configureHabitatEnvironment(outPlanet, 1);
+      const prevRT = gl.getRenderTarget();
+      gl.getClearColor(_savedClearColor);
+      const prevClearAlpha = gl.getClearAlpha();
+      const prevAutoClear = gl.autoClear;
+
+      gl.setRenderTarget(rt);
+      gl.setClearColor(_colorA.set(PLANET_SKY_COLORS[outPlanet]), 1.0);
+      gl.autoClear = true;
+      gl.render(scene, camera);
+
+      gl.setRenderTarget(prevRT);
+      gl.setClearColor(_savedClearColor, prevClearAlpha);
+      gl.autoClear = prevAutoClear;
+
+      // Pass 2: Prepare incoming world + optical cross-dissolve quad for the main pass
+      if (outGrp) {
+        outGrp.visible = false;
+        outGrp.position.set(0, -24, 0);
+        outGrp.scale.setScalar(1);
+      }
+      if (inGrp) {
+        inGrp.visible = true;
+        inGrp.position.set(0, -24 - 0.14 * (1 - dissolveT), -0.45 * (1 - dissolveT));
+        inGrp.scale.setScalar(1.025 - 0.025 * dissolveT);
+      }
+      configureHabitatEnvironment(inPlanet, 1);
+
+      const sDissolve = dissolveT * dissolveT * (3 - 2 * dissolveT);
+      const outGainBlend = Math.min(1, Math.max(0, dissolveT / 0.24));
+      const outGain =
+        activeSceneId === outPlanet
+          ? 1 - solarState.recedeFactor * 0.45 * (1 - outGainBlend)
+          : 1;
+      dissolveCompositeMat.uniforms.tOutgoing.value = rt.texture;
+      dissolveCompositeMat.uniforms.uOutgoingWeight.value = 1 - sDissolve;
+      dissolveCompositeMat.uniforms.uOutgoingGain.value = outGain;
+      dissolveCompositeMat.uniforms.uHaloStrength.value = Math.sin(dissolveT * Math.PI) * 0.45;
+      _colorA.set(PORTAL_VEIL_COLORS[outPlanet]);
+      _colorB.set(PORTAL_VEIL_COLORS[inPlanet]);
+      dissolveCompositeMat.uniforms.uHaloColor.value
+        .copy(_colorA)
+        .lerp(_colorB, solarState.dissolve.haloColorMix);
+
+      if (dissolveOverlayRef.current) {
+        dissolveOverlayRef.current.visible = true;
+      }
+    } else {
+      if (dissolveOverlayRef.current) {
+        dissolveOverlayRef.current.visible = false;
+      }
+
+      PLANET_SEQUENCE.forEach((planet) => {
+        const grp = worldRefs[planet];
+        const fade = worldVis && activePlanet === planet ? baseWorldFade : 0;
+        const isVisible = fade > 0.015;
+        if (grp) {
+          grp.visible = isVisible;
+          grp.position.set(0, -24, 0);
+          grp.scale.setScalar(1);
         }
-        habitatMotesRef.current.instanceMatrix.needsUpdate = true;
+        setPlanetMaterialsFade(planet, isVisible ? fade : 1);
+      });
+
+      if (worldVis && activePlanet) {
+        configureHabitatEnvironment(activePlanet, baseWorldFade);
       }
     }
 
@@ -1378,6 +1466,17 @@ export function PlanetScenes({
       <mesh ref={portalVeilRef} visible={false} renderOrder={10}>
         <planeGeometry args={[12, 12]} />
         <meshBasicMaterial color="#E87F3E" transparent opacity={0} depthWrite={false} blending={THREE.AdditiveBlending} />
+      </mesh>
+
+      {/* Fullscreen NDC Optical Atmosphere Cross-Dissolve Overlay */}
+      <mesh
+        ref={dissolveOverlayRef}
+        visible={false}
+        renderOrder={999}
+        frustumCulled={false}
+        material={dissolveCompositeMat}
+      >
+        <planeGeometry args={[2, 2]} />
       </mesh>
 
       {/* =====================================================================

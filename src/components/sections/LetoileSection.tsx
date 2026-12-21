@@ -125,12 +125,12 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
           end: 'bottom 45%',
           scrub: true,
           onEnter: (self) => {
-            if (planetJourneyRef.current.active) return;
+            if (planetJourneyRef.current.active || !self.isActive) return;
             markAdjacentEager('letoile-overview');
             emitEnv('letoile-overview', self.progress, computeOverviewMetrics(self.progress), 'overview');
           },
           onEnterBack: (self) => {
-            if (planetJourneyRef.current.active) return;
+            if (planetJourneyRef.current.active || !self.isActive) return;
             markAdjacentEager('letoile-overview');
             emitEnv('letoile-overview', self.progress, computeOverviewMetrics(self.progress), 'overview');
           },
@@ -232,11 +232,11 @@ export function LetoileSection({ showHeader = true }: LetoileSectionProps) {
           end: 'bottom 45%',
           scrub: true,
           onEnter: (self) => {
-            if (planetJourneyRef.current.active) return;
+            if (planetJourneyRef.current.active || !self.isActive) return;
             syncChapter(self.progress);
           },
           onEnterBack: (self) => {
-            if (planetJourneyRef.current.active) return;
+            if (planetJourneyRef.current.active || !self.isActive) return;
             syncChapter(self.progress);
           },
           onRefresh: (self) => {

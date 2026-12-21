@@ -42,11 +42,11 @@ export function MahStarPSection({ showHeader = true }: MahStarPSectionProps) {
         start: 'top 62%',
         end: 'bottom 38%',
         scrub: true,
-        onEnter: () => {
-          setEnvironmentState('white-collage', 0.05, 0, 0);
+        onEnter: (self) => {
+          if (self.isActive) setEnvironmentState('white-collage', 0.05, 0, 0);
         },
-        onEnterBack: () => {
-          setEnvironmentState('white-collage', 0.92, 0, 0);
+        onEnterBack: (self) => {
+          if (self.isActive) setEnvironmentState('white-collage', 0.92, 0, 0);
         },
         onToggle: (self) => {
           if (self.isActive) {
@@ -107,8 +107,12 @@ export function MahStarPSection({ showHeader = true }: MahStarPSectionProps) {
         start: 'top 72%',
         end: 'bottom 28%',
         scrub: true,
-        onEnter: () => emitNature(0.05),
-        onEnterBack: () => emitNature(0.92),
+        onEnter: (self) => {
+          if (self.isActive) emitNature(0.05);
+        },
+        onEnterBack: (self) => {
+          if (self.isActive) emitNature(0.92);
+        },
         onToggle: (self) => {
           if (self.isActive) emitNature(self.progress);
         },

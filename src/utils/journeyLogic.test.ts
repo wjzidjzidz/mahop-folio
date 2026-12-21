@@ -608,6 +608,36 @@ test('sequential mode keeps 2D & 3D transitions inside planetary cosmos without 
   assert.equal(clickFlight.exteriorOpacity, 1);
 });
 
+test('desktop Hero -> L’Étoile overview progression is strictly monotonic and preserves portrait/mobile curves unchanged', () => {
+  const samples = [0, 0.15, 0.35, 0.55, 0.75, 0.9, 1.0].map((p) =>
+    computeSolarSystemState('gateway', p, false, 1.6, 'overview')
+  );
+  for (let i = 1; i < samples.length; i++) {
+    assert.ok(
+      samples[i].cameraPosition[1] <= samples[i - 1].cameraPosition[1],
+      `Expected monotonic cameraPosition.y at step ${i}`
+    );
+    assert.ok(
+      samples[i].cameraPosition[2] <= samples[i - 1].cameraPosition[2],
+      `Expected monotonic cameraPosition.z at step ${i}`
+    );
+    assert.ok(
+      samples[i].lookAt[1] <= samples[i - 1].lookAt[1],
+      `Expected monotonic lookAt.y at step ${i}`
+    );
+  }
+  const overviewDesktop = computeSolarSystemState('letoile-overview', 0, false, 1.6, 'overview');
+  assert.deepEqual(samples[samples.length - 1].cameraPosition, overviewDesktop.cameraPosition);
+  assert.deepEqual(samples[samples.length - 1].lookAt, overviewDesktop.lookAt);
+
+  // Portrait aspectRatio (< 1.0) remains locked to its original values
+  const portraitHero = computeSolarSystemState('gateway', 0, false, 0.46, 'overview');
+  const portraitOverview = computeSolarSystemState('letoile-overview', 0, false, 0.46, 'overview');
+  assert.equal(portraitHero.lookAt[1], 3.85);
+  assert.equal(portraitOverview.lookAt[1], 0);
+});
+
+
 
 
 
