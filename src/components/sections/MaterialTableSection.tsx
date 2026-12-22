@@ -217,28 +217,32 @@ export function MaterialTableSection({
   const renderSpecimenBoard = (isInteractiveProgress: boolean) => (
     <div
       className={`w-full max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-14 ${
-        isInteractiveProgress ? 'h-full flex flex-col justify-center pt-16 pb-6' : ''
+        isInteractiveProgress
+          ? 'h-full flex flex-col justify-between md:justify-center pt-[84px] pb-3 sm:pt-[88px] sm:pb-6 md:pt-16 md:pb-6'
+          : ''
       }`}
     >
       <div
         ref={headerRef}
-        className={`flex flex-col sm:flex-row sm:items-end justify-between gap-3 ${
-          isInteractiveProgress ? 'mb-3 sm:mb-5' : 'mb-8 sm:mb-10'
+        className={`flex flex-col sm:flex-row sm:items-end justify-between ${
+          isInteractiveProgress
+            ? 'gap-1 sm:gap-3 mb-2 sm:mb-5 shrink-0'
+            : 'gap-2 sm:gap-3 mb-6 sm:mb-10'
         }`}
       >
         <div>
-          <span className="font-mono text-[10px] tracking-[0.32em] uppercase text-[#B8B5B1] block mb-1.5">
+          <span className="font-mono text-[9px] sm:text-[10px] tracking-[0.18em] sm:tracking-[0.32em] uppercase text-[#B8B5B1] block mb-1 sm:mb-1.5 leading-snug md:leading-normal">
             {showMovementTag ? 'Textile Specimen Table · 24 Mapped Swatches' : 'Curated Textile Archive · 24 Mapped Swatches'}
           </span>
           <h2
             className={`font-display uppercase tracking-tighter leading-[0.84] text-[#F5F3EF] ${
-              isInteractiveProgress ? 'text-3xl sm:text-5xl lg:text-6xl' : 'text-5xl sm:text-7xl lg:text-8xl'
+              isInteractiveProgress ? 'text-[1.7rem] sm:text-5xl lg:text-6xl' : 'text-[2.65rem] sm:text-7xl lg:text-8xl'
             }`}
           >
             MATERIAL TABLE
           </h2>
         </div>
-        <p className="font-serif italic text-xs sm:text-base text-[#B8B5B1]">
+        <p className="font-serif italic text-xs sm:text-base text-[#B8B5B1] leading-snug md:leading-normal">
           Click any specimen to inspect plate texture
         </p>
       </div>
@@ -246,10 +250,10 @@ export function MaterialTableSection({
       {/* Unboxed Museum Specimen Board — Strictly 24 Mapped Records */}
       <div
         data-testid="material-table-grid"
-        className={`grid grid-cols-4 md:grid-cols-6 items-center ${
+        className={`grid grid-cols-4 md:grid-cols-6 items-stretch md:items-center ${
           isInteractiveProgress
-            ? 'gap-x-3 gap-y-2 sm:gap-x-6 sm:gap-y-3.5'
-            : 'gap-x-4 gap-y-6 sm:gap-x-7 sm:gap-y-8'
+            ? 'flex-1 min-h-0 content-center gap-x-2.5 gap-y-1 sm:gap-x-5 sm:gap-y-3 md:flex-none md:gap-x-6 md:gap-y-3.5'
+            : 'gap-x-3 gap-y-5 sm:gap-x-7 sm:gap-y-8'
         }`}
       >
         {mappedSwatches.map((swatch, index) => {
@@ -265,15 +269,15 @@ export function MaterialTableSection({
               data-testid={`material-swatch-${String(index + 1).padStart(2, '0')}`}
               onClick={(e) => handleOpenSwatch(swatch, e.currentTarget)}
               aria-label={`Inspect ${swatch.label}: ${swatch.textureHint}`}
-              className="group relative flex flex-col items-center text-center min-h-[44px] focus-visible:outline-2 focus-visible:outline-[#F5F3EF] focus-visible:outline-offset-4 will-change-transform"
+              className="group relative flex flex-col items-center justify-center text-center min-h-[44px] w-full touch-manipulation cursor-pointer focus-visible:outline-2 focus-visible:outline-[#F5F3EF] focus-visible:outline-offset-4 will-change-transform"
             >
               <div
-                className={`w-full flex items-center justify-center p-1 ${
+                className={`w-full flex items-center justify-center ${
                   isInteractiveProgress
                     ? isCompact
-                      ? 'h-[9vh] max-h-[76px]'
-                      : 'h-[11vh] max-h-[106px]'
-                    : 'h-28 sm:h-36 md:h-44 p-2'
+                      ? 'p-0.5 h-[clamp(36px,7.2svh,72px)]'
+                      : 'p-1 h-[11vh] max-h-[106px]'
+                    : 'p-1.5 sm:p-2 aspect-square sm:aspect-auto sm:h-36 md:h-44'
                 }`}
               >
                 <PortfolioImage
@@ -283,7 +287,7 @@ export function MaterialTableSection({
                   className="max-h-full max-w-full w-auto h-auto object-contain transition-transform duration-300 group-hover:scale-[1.06]"
                 />
               </div>
-              <span className="mt-1 font-mono text-[9px] sm:text-[10px] tracking-[0.2em] text-[#B8B5B1]/75 group-hover:text-[#F5F3EF]">
+              <span className="mt-1 font-mono text-[9px] sm:text-[10px] leading-none tracking-[0.2em] text-[#B8B5B1]/75 group-hover:text-[#F5F3EF] md:leading-normal">
                 {String(index + 1).padStart(2, '0')}
               </span>
             </button>
@@ -385,7 +389,7 @@ export function MaterialTableSection({
         id="material-table"
         data-testid="section-material-table"
         className={`relative z-20 w-full text-[#F5F3EF] ${
-          continuousAboutTransition ? 'bg-black pt-20 pb-10' : 'bg-transparent pt-28 sm:pt-36 pb-28 sm:pb-36'
+          continuousAboutTransition ? 'bg-black pt-20 pb-10' : 'bg-transparent pt-24 sm:pt-36 pb-20 sm:pb-36'
         }`}
       >
         {renderSpecimenBoard(false)}
