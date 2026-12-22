@@ -113,7 +113,7 @@ export function AboutSection({
                 <a
                   href={CONTACT_INFO.instagramHref}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="editorial-link min-h-[44px] hover:text-[#F5F3EF]"
                 >
                   IG {CONTACT_INFO.instagramHandle}
@@ -121,7 +121,7 @@ export function AboutSection({
                 <a
                   href={CONTACT_INFO.tiktokHref}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="editorial-link min-h-[44px] hover:text-[#F5F3EF]"
                 >
                   TT {CONTACT_INFO.tiktokHandle}

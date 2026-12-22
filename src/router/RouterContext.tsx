@@ -77,6 +77,9 @@ export function RouterProvider({ children }: { children: React.ReactNode }) {
   const navigate = (to: string) => {
     document.body.style.overflow = '';
     const cleanTo = normalizeRoutePath(to);
+    if (!cleanTo.startsWith('/') || cleanTo.startsWith('//')) {
+      return;
+    }
     const cleanCurrent = normalizeRoutePath(currentPath);
 
     if (cleanTo === cleanCurrent) {

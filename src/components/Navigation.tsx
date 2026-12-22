@@ -307,7 +307,7 @@ export function Navigation() {
               <a
                 href={CONTACT_INFO.instagramHref}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="min-h-[44px] inline-flex items-center hover:text-white transition-colors"
               >
                 {CONTACT_INFO.instagramHandle}

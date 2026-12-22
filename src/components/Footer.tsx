@@ -162,7 +162,7 @@ export function Footer() {
                 <a
                   href={CONTACT_INFO.instagramHref}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="editorial-link min-h-[44px] text-black focus-visible:outline-2 focus-visible:outline-black focus-visible:outline-offset-4"
                 >
                   {CONTACT_INFO.instagramHandle}
@@ -173,7 +173,7 @@ export function Footer() {
                 <a
                   href={CONTACT_INFO.tiktokHref}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="editorial-link min-h-[44px] text-black focus-visible:outline-2 focus-visible:outline-black focus-visible:outline-offset-4"
                 >
                   {CONTACT_INFO.tiktokHandle}

@@ -38,9 +38,39 @@
   to = "/index.html"
   status = 200
 
-# Explicitly return HTTP 404 for internal/legacy asset paths & unknown routes
+# Explicitly return HTTP 404 for internal/legacy asset paths, dotfiles, source dirs & unknown routes
 [[redirects]]
   from = "/assets/aistudio/*"
+  to = "/404.html"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/internal-docs/*"
+  to = "/404.html"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/.env*"
+  to = "/404.html"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/.git/*"
+  to = "/404.html"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/src/*"
+  to = "/404.html"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/node_modules/*"
   to = "/404.html"
   status = 404
   force = true

@@ -678,6 +678,41 @@ test('mobile 2D planetary transitions guarantee jump-free continuous parallax ac
   }
 });
 
+test('atomic mobile scene+progress handoff never flashes overview or reverses dissolve/scale across all seams (forward & reverse)', () => {
+  const seamPairs: Array<[PlanetKind, PlanetKind]> = [
+    ['mercury', 'uranus'],
+    ['uranus', 'pluto'],
+    ['pluto', 'mars'],
+  ];
+
+  for (const [outPlanet, inPlanet] of seamPairs) {
+    // Slow forward scroll across boundary
+    let scrub: MobilePlanetaryScrubState = { sceneId: outPlanet, progress: 0.99 };
+    const before = computePlanetary2DTransitionState(scrub.sceneId, scrub.progress, false, 'sequential');
+    scrub = stepMobilePlanetaryScrubState(scrub, inPlanet, 0.005, 0.016, false, false);
+    const after = computePlanetary2DTransitionState(scrub.sceneId, scrub.progress, false, 'sequential');
+
+    assert.equal(scrub.sceneId, inPlanet);
+    assert.equal(before.interiorWorldOpacity, 1);
+    assert.equal(after.interiorWorldOpacity, 1);
+    assert.equal(after.exteriorOpacity, 0);
+    assert.ok(after.dissolve.dissolveT >= before.dissolve.dissolveT, `dissolveT reversed at ${outPlanet}->${inPlanet}`);
+    assert.ok(after.dissolve.outgoingOpacity <= before.dissolve.outgoingOpacity, `outgoingOpacity jumped up at ${outPlanet}->${inPlanet}`);
+    assert.ok(after.dissolve.outgoingScale <= before.dissolve.outgoingScale, `outgoingScale expanded at ${outPlanet}->${inPlanet}`);
+    assert.ok(after.planetParallaxProgress[outPlanet] >= before.planetParallaxProgress[outPlanet]);
+    assert.equal(after.planetParallaxProgress[inPlanet], 0);
+
+    // Slow reverse scroll back across the same boundary
+    const back = stepMobilePlanetaryScrubState(scrub, outPlanet, 0.99, 0.016, false, false);
+    const backState = computePlanetary2DTransitionState(back.sceneId, back.progress, false, 'sequential');
+    assert.equal(back.sceneId, outPlanet);
+    assert.equal(backState.interiorWorldOpacity, 1);
+    assert.equal(backState.exteriorOpacity, 0);
+    assert.ok(backState.dissolve.dissolveT <= after.dissolve.dissolveT);
+    assert.ok(Math.abs(backState.dissolve.outgoingScale - before.dissolve.outgoingScale) < 0.001);
+  }
+});
+
 
 
 

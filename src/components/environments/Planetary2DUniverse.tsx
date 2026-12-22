@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import {
   computePlanetary2DTransitionState,
   PLANET_SEQUENCE,
@@ -389,7 +389,7 @@ export function Planetary2DUniverse({
   deviceTier = 'phone',
 }: Planetary2DUniverseProps) {
   const reducedMotion = useReducedMotion();
-  const { planetJourneyRef, planetaryTransitionModeRef } = useExhibitionStage();
+  const { activeSceneRef, planetJourneyRef, planetaryTransitionModeRef } = useExhibitionStage();
   const rootRef = useRef<HTMLDivElement>(null);
   const exteriorLayerRef = useRef<HTMLDivElement>(null);
   const overviewInnerOrbitRef = useRef<SVGEllipseElement>(null);
@@ -444,14 +444,11 @@ export function Planetary2DUniverse({
     []
   );
 
-  const targetSceneRef = useRef<EnvironmentSceneId>(sceneId);
-  targetSceneRef.current = sceneId;
-
   const lastVeilPlanetRef = useRef<PlanetKind | null>(null);
   const lastHaloPairRef = useRef<string>('');
 
   const scrubStateRef = useRef<MobilePlanetaryScrubState>({
-    sceneId,
+    sceneId: activeSceneRef.current || sceneId,
     progress: scrollProgressRef.current,
   });
 
@@ -466,9 +463,11 @@ export function Planetary2DUniverse({
     []
   );
 
-  // Auto-settling smooth scrubbing & cross-dissolve loop (zero React state re-renders per chapter seam).
-  const reducedMotionSceneKey = reducedMotion ? sceneId : null;
-  useEffect(() => {
+  // Auto-settling smooth scrubbing & cross-dissolve loop (zero React state re-renders or
+  // effect teardown/restart across chapter seams). Reads activeSceneRef atomically alongside
+  // scrollProgressRef and planetaryTransitionModeRef so a scene transition never evaluates
+  // the new chapter's progress against the previous chapter's stale React sceneId prop.
+  useLayoutEffect(() => {
     if (!active) return;
     let rafId = 0;
     let lastTime = performance.now();
@@ -479,7 +478,7 @@ export function Planetary2DUniverse({
       const dtSec = Math.max(0.001, Math.min(0.05, (now - lastTime) / 1000));
       lastTime = now;
 
-      const targetScene = targetSceneRef.current;
+      const targetScene = activeSceneRef.current;
       const targetProgress = scrollProgressRef.current;
       const isDirectFlight = planetJourneyRef.current.active;
       const mode = isDirectFlight ? 'overview' : planetaryTransitionModeRef.current;
@@ -751,13 +750,13 @@ export function Planetary2DUniverse({
   }, [
     active,
     deviceTier,
-    sceneId,
+    activeSceneRef,
     scrollProgressRef,
     planetJourneyRef,
     planetaryTransitionModeRef,
     reducedMotion,
-    reducedMotionSceneKey,
     worldActiveMap,
+    planetParallaxRefMap,
   ]);
 
   return (

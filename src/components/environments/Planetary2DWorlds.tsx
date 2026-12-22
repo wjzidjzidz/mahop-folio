@@ -372,14 +372,17 @@ function Uranus2DWorld({ reducedMotion }: { reducedMotion: boolean }) {
         }}
       />
 
-      {/* Oblique translucent multi-band rings & silk aurora ribbons */}
+      {/* Oblique translucent multi-band rings & silk aurora ribbons (parallax wrapper isolated from idle drift) */}
+      <div
+        className="absolute inset-0 w-full h-full pointer-events-none"
+        style={{
+          transform: 'translate3d(0, calc(var(--p2d-parallax, 0) * -28px), 0)',
+        }}
+      >
       <svg
         className={`absolute inset-0 w-full h-full opacity-92 ${reducedMotion ? '' : 'animate-uranus-aurora'}`}
         viewBox="0 0 600 1000"
         preserveAspectRatio="xMidYMid slice"
-        style={{
-          transform: 'translate3d(0, calc(var(--p2d-parallax, 0) * -28px), 0)',
-        }}
       >
         <defs>
           <linearGradient id="p2d-uranus-ring" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -421,6 +424,7 @@ function Uranus2DWorld({ reducedMotion }: { reducedMotion: boolean }) {
           <polygon points="494,158 522,218 494,268" fill="#16566E" fillOpacity="0.3" stroke="#95BFBC" strokeOpacity="0.3" strokeWidth="0.8" />
         </g>
       </svg>
+      </div>
 
       {/* Glacial crystalline horizon dunes */}
       <svg
@@ -472,15 +476,18 @@ function Pluto2DWorld({ reducedMotion }: { reducedMotion: boolean }) {
         }}
       />
 
-      {/* Sculptural towering companion moon Charon with crater relief & Fresnel rim */}
+      {/* Sculptural towering companion moon Charon (parallax wrapper isolated from idle drift) */}
       <div
-        className={`absolute top-[10%] right-[11%] w-24 h-24 sm:w-32 sm:h-32 ${
-          reducedMotion ? '' : 'animate-planetary-drift-slow'
-        }`}
+        className="absolute top-[10%] right-[11%] w-24 h-24 sm:w-32 sm:h-32 pointer-events-none"
         style={{
           transform: 'translate3d(calc(var(--p2d-parallax, 0) * -22px), 0, 0)',
         }}
       >
+        <div
+          className={`relative w-full h-full ${
+            reducedMotion ? '' : 'animate-planetary-drift-slow'
+          }`}
+        >
         <div
           className="absolute inset-[-22%] rounded-full"
           style={{
@@ -502,6 +509,7 @@ function Pluto2DWorld({ reducedMotion }: { reducedMotion: boolean }) {
           <circle cx="76" cy="42" r="5" fill="#CBD7E4" opacity="0.34" />
           <path d="M36,78 Q62,70 86,86" fill="none" stroke="#626D7C" strokeOpacity="0.4" strokeWidth="2" />
         </svg>
+        </div>
       </div>
 
       {/* Tombaugh pale nitrogen-frost basin glow (radial gradient, zero CSS blur filter) */}
